@@ -2,7 +2,7 @@
 // tabs, downloads and the print pack.
 import { build, uniqueParts, DEFAULTS, fmt, serialize, parse } from './model.js';
 import { partDrawing, featureName, SHEET_CSS } from './draw.js';
-import { frontElevation, sideSection, planSection, exploded, flowSchematic, rainBar } from './assembly.js';
+import { frontElevation, sideSection, planSection, exploded, flowSchematic, rainBar, skimmerSchematic } from './assembly.js';
 import { dxfParts, layoutRows, download } from './dxf.js';
 import { createScene } from './scene.js';
 
@@ -28,7 +28,7 @@ function readHash() {
   if (!Array.isArray(P.Oh) || P.Oh.length !== 3) P.Oh = DEFAULTS.Oh;
   if (h.part) curPart = h.part;
   const pick = (k, ok) => { if (!ok.includes(P[k])) P[k] = DEFAULTS[k]; };
-  pick('W', [150, 180, 200]); pick('t', [5, 8]); pick('tt', [3, 4, 5]); pick('pipeOd', [20, 25, 32]); pick('color', ['clear', 'white', 'black']);
+  pick('W', [150, 180, 200]); pick('t', [5, 8]); pick('tt', [3, 4, 5]); pick('pipeOd', [20, 25, 32]); pick('bars', [1, 2]); pick('downOd', [25, 32, 40]); pick('color', ['clear', 'white', 'black']);
   P.Oh = P.Oh.map((v) => (Number.isFinite(v) ? v : DEFAULTS.Oh[0]));
 }
 function writeHash() {
@@ -50,7 +50,7 @@ function fillForm() {
     if (k === 'Oh') P.Oh.forEach((o, i) => { $(`#p-oh${i}`).value = o; });
     else if (typeof P[k] === 'number') { const f = $(`#p-${k}`); if (f) f.value = P[k]; }
   });
-  ['W', 't', 'tt', 'pipeOd', 'color'].forEach((k) => { const r = form.querySelector(`input[name="${k}"][value="${P[k]}"]`); if (r) r.checked = true; });
+  ['W', 't', 'tt', 'pipeOd', 'bars', 'downOd', 'color'].forEach((k) => { const r = form.querySelector(`input[name="${k}"][value="${P[k]}"]`); if (r) r.checked = true; });
 }
 
 // ---- rebuild --------------------------------------------------------------------------------------
@@ -87,12 +87,13 @@ function renderStats() {
   ].join('');
   const flag = (on, t) => (on ? ` <small>${t}</small>` : '');
   $('#checks').innerHTML = [
-    row('雨淋管内流速', `${fmt(c.vPipe)}<small> m/s</small>${flag(c.vPipe > 0.6, '偏高')}`),
-    row('雨淋孔', `${d.rain.n} × Ø${fmt(d.rain.holeD)}<small>，间距 ${fmt(d.rain.pitch)}</small>`),
+    row('雨淋管内流速', `${fmt(c.vPipe)}<small> m/s，每根</small>${flag(c.vPipe > 0.6, '偏高')}`),
+    row('雨淋孔', `${d.nBars} 根 × ${d.rain.perBar} 个 Ø${fmt(d.rain.holeD)}<small>，间距 ${fmt(d.rain.pitch)}</small>`),
     row('孔面积与管截面之比', `${fmt(c.ratio)}${flag(c.ratio > 0.95, '偏大')}`),
     row('雨淋管内水头', `${fmt(c.headMm)}<small> mm</small>`),
-    row('出水孔回水水位', `${fmt(c.outletLevel)}<small> / ${fmt(d.legH)} mm 间隙</small>${flag(c.outletLevel > d.legH - 2, '偏高')}`),
-    row('底板远端水膜', `${fmt(c.film)}<small> / ${fmt(d.legH)} mm 间隙</small>${flag(c.film > d.legH - 2, '偏厚')}`),
+    row('右水槽水位', `${fmt(c.outletLevel)}<small> / ${fmt(d.legH)} mm 排水间隙</small>${flag(c.outletLevel > d.legH - 2, '偏高')}`),
+    row('底板远端水膜', `${fmt(c.film)}<small> / ${fmt(d.legH)} mm 排水间隙</small>${flag(c.film > d.legH - 2, '偏厚')}`),
+    row('喷口流速', `${fmt(c.vNoz)}<small> m/s，Ø${fmt(d.down.nozzleId)}</small>${flag(c.nozzleHead > c.nozzleRoom - 8, '会回灌')}`),
     row('应急溢流口排水能力', `${fmt(c.ovCap)}<small> L/h，水泵 ${fmt(c.flow)}</small>${flag(c.ovCap < c.flow, '不足')}`)
   ].join('');
 }
@@ -131,12 +132,13 @@ function svgDownload(name, svg) {
 function renderAssembly() {
   const d = D.dims;
   const figs = [
-    [sideSection(D), '侧剖面 A-A', '剖切面穿过抽屉区。支腿把抽屉底板架空，留出排水间隙', 0],
+    [sideSection(D), '侧剖面 A-A', '剖切面穿过抽屉区。支腿把抽屉底板架空；后面的右立板下沿开着通水缺口', 0],
     [exploded(D), '爆炸图', '抽屉依次拉出，前板在最前。编号对应零件图', 0],
-    [frontElevation(D), '正视图', '抽屉关闭时前面齐平，虚线是藏在箱体内的立管和雨淋管', 1],
+    [frontElevation(D), '正视图', '抽屉关闭时前面齐平。虚线是藏在箱体内的立管、雨淋管和缺口', 1],
     [planSection(D), '俯视剖面 B-B', '去掉顶盖，在上层开口一半高度处剖切。虚线是上方的雨淋管和下方的孔', 1],
-    [flowSchematic(D), '水路示意', '水从左下进、右上出，自上而下滴流三层', 1],
-    [rainBar(D), '雨淋管展开钻孔图 P01', '外购管一根，按图钻孔。中心线是管的最低点，两排孔朝下', 1]
+    [flowSchematic(D), '水路示意', '水从左下进，自上而下滴流三层，经右立板下沿的缺口进右水槽，从下水管贴底吹出', 1],
+    [rainBar(D), '雨淋管展开钻孔图 P02', '前后各一根，按图钻孔。中心线是管的最低点，孔口朝下', 1],
+    [skimmerSchematic(D), '除油膜分支示意', '加在水泵进水侧的缸内管路，箱体不用改。关小调节阀，水改从水面进', 0]
   ];
   $('#sheets').innerHTML = figs.map(([svg, title, text, wide], i) => `<figure class="sheet${wide ? ' sheet--wide' : ''}"><div class="sheet__fig">${svg}</div><figcaption><span><b>${title}</b> ${text}</span><button class="btn" type="button" data-svg="${i}">下载 SVG</button></figcaption></figure>`).join('');
   figs.forEach(([svg, title], i) => { $('[data-svg="' + i + '"]', $('#sheets')).addEventListener('click', svgDownload(String(i + 1).padStart(2, '0') + '-' + title.split(' ')[0], standalone(svg))); });
@@ -146,7 +148,7 @@ function renderAssembly() {
 }
 function where(q) {
   if (q.group === 'tray') return `抽屉（${['下', '中', '上'][Math.min(...q.layers)]}层）`;
-  return { A01: '箱体底', A02: '箱体前面', A03: '箱体后面', A04: '箱体左右两端', A06: '抽屉之间', A07: '箱体左右两端内侧', A09: '箱体顶部，活动', A10: '内角，顶盖下' }[q.id] || '';
+  return { A01: '箱体底', A02: '箱体前面', A03: '箱体后面', A04: '箱体左右两端', A06: '抽屉之间', A07: '左端内侧，耳孔托雨淋管', A08: '右端内侧，下沿有通水缺口', A09: '箱体顶部，活动', A10: '内角，顶盖下' }[q.id] || '';
 }
 
 function renderParts() {
@@ -174,13 +176,18 @@ function renderCut() {
     const list = byTh[th], area = list.reduce((s, q) => s + q.area * q.qty, 0), kg = list.reduce((s, q) => s + q.mass * q.qty, 0);
     return `<tr class="group"><td colspan="8">${th} mm 板材：${list.reduce((s, q) => s + q.qty, 0)} 件，净面积 ${fmt(area / 1e6, 2)} m²，净重 ${fmt(kg)} kg</td></tr>` + list.map((q) => `<tr><td class="num">${q.id.toUpperCase()}</td><td>${q.name}</td><td class="num r">${q.qty}</td><td class="num r">${fmt(q.w)}</td><td class="num r">${fmt(q.h)}</td><td class="num r">${q.th}</td><td class="num r">${fmt(q.area / 100)}</td><td>${q.note}</td></tr>`).join('');
   }).join('');
-  const barLen = d.barLen;
+  const dn = d.down, od = fmt(d.pipeOd), dnS = fmt(dn.od), tee = d.nBars === 2 ? `<tr><td>三通（上水）</td><td class="num r">1</td><td class="num">Ø${od}</td><td>在水泵出水口，把水分给两根立管</td></tr>` : '';
   $('#cutList').innerHTML = `<div class="scroll"><table class="reg"><thead><tr><th scope="col">编号</th><th scope="col">名称</th><th scope="col" class="r">数量</th><th scope="col" class="r">长</th><th scope="col" class="r">宽</th><th scope="col" class="r">厚</th><th scope="col" class="r">面积 cm²</th><th scope="col">备注</th></tr></thead><tbody>${body}</tbody></table></div>
     <section class="ledger"><h3>外购件</h3><div class="scroll"><table class="reg"><thead><tr><th scope="col">名称</th><th scope="col" class="r">数量</th><th scope="col">规格</th><th scope="col">说明</th></tr></thead><tbody>
-    <tr><td>雨淋管</td><td class="num r">1</td><td class="num">Ø${fmt(d.pipeOd)} × ${fmt(barLen)} mm</td><td>两排 Ø${fmt(d.rain.holeD)} 孔，共 ${d.rain.n} 个，间距 ${fmt(d.rain.pitch)} mm，见零件图 P01</td></tr>
-    <tr><td>立管</td><td class="num r">1</td><td class="num">Ø${fmt(d.pipeOd)}</td><td>从水泵出水口到弯头，装好后按实际长度截取</td></tr>
-    <tr><td>弯头</td><td class="num r">1</td><td class="num">90°，Ø${fmt(d.pipeOd)}</td><td>承口外径按 ${fmt(d.socketOd)} mm 以内选，管槽净宽 ${fmt(d.cw)} mm</td></tr>
-    <tr><td>管堵</td><td class="num r">1</td><td class="num">Ø${fmt(d.pipeOd)}</td><td>封住雨淋管右端</td></tr>
+    <tr><td>雨淋管</td><td class="num r">${d.nBars}</td><td class="num">Ø${od} × ${fmt(d.plumb.barLen)} mm</td><td>每根 ${d.rain.perBar} 个 Ø${fmt(d.rain.holeD)} 孔，间距 ${fmt(d.rain.pitch)} mm，见雨淋管钻孔图</td></tr>
+    <tr><td>立管</td><td class="num r">${d.nBars}</td><td class="num">Ø${od}</td><td>从水泵出口的三通到弯头，装好后按实际长度截取</td></tr>
+    <tr><td>弯头（上水）</td><td class="num r">${d.nBars}</td><td class="num">90°，Ø${od}</td><td>承口外径 ${fmt(d.socketOd)} mm 以内，立板耳孔是按它留的</td></tr>${tee}
+    <tr><td>管堵</td><td class="num r">${d.nBars}</td><td class="num">Ø${od}</td><td>封住雨淋管右端，管端伸进右水槽</td></tr>
+    <tr><td>下水管</td><td class="num r">1</td><td class="num">Ø${dnS}</td><td>穿在底板下水管孔里，上口高出底板 2 mm，下到缸底附近，装好后截取</td></tr>
+    <tr><td>弯头（下水）</td><td class="num r">1</td><td class="num">90°，Ø${dnS}</td><td>接在下水管下端，转向水泵一侧</td></tr>
+    <tr><td>喷口</td><td class="num r">1</td><td class="num">内径 ${fmt(dn.nozzleId)} mm</td><td>接在水平段末端，可用管堵钻孔</td></tr>
+    <tr><td>除油膜分支（可选）</td><td class="num r">1 套</td><td class="num">Ø20</td><td>水泵进水侧加三通和调节阀：下进水带进水网，上进水用伸缩管接浮式除油膜头</td></tr>
+    <tr><td>垫块</td><td class="num r">4</td><td class="num">厚约 8 mm</td><td>垫在箱底四角，电线从箱底与缸沿之间经后板缺口引出</td></tr>
     <tr><td>水泵</td><td class="num r">1</td><td class="num">约 ${fmt(c.flow)} L/h</td><td>按所填流量选型，扬程需大于缸高加箱高</td></tr>
     </tbody></table></div></section>
     <div class="led"><button class="btn" type="button" id="dlCsv">下载清单 CSV</button></div>`;
@@ -194,17 +201,18 @@ function renderCut() {
 function noteSections() {
   const d = D.dims, c = D.checks, col = { clear: '透明', white: '瓷白', black: '黑色' }[P.color] || '透明';
   const notes = [
-    ['材料', `<p>浇铸亚克力，${col}。箱体、层板、立板、顶盖用 ${fmt(d.t)} mm 板，抽屉用 ${fmt(d.tt)} mm 板。同一厚度用同一批板材，避免色差。</p><p>管件外购：Ø${fmt(d.pipeOd)} 管两段，90° 弯头 1 个，管堵 1 个。PVC 或亚克力管均可。</p>`],
-    ['开料', `<ol><li>全部零件都是平板，可激光切割或 CNC 铣削，按零件图或 DXF 开料。</li><li>未注尺寸公差 ±0.2 mm。</li><li>抽屉前面板和抽屉侧板的宽度、高度公差取 0 到 −0.3 mm，宁小勿大，保证四周 ${fmt(d.g)} mm 缝隙。</li><li>抽屉口内角 R1.2，槽两端为半圆，其余未注内角 R1。</li></ol>`],
-    ['抛光', `<ol><li>前面、两端面、顶面的切割边抛光到透明。</li><li>粘接边保持切割面平整即可，不必抛光。</li><li>孔口和槽口去毛刺，不许崩边。</li></ol>`],
-    ['箱体粘接', `<ol><li>后板平放作底，粘左端板和右端板，用靠模保证 90°。</li><li>粘底板，底面与立板下沿齐平。</li><li>粘两块立板：左立板距左端板内壁 ${fmt(d.cw)} mm，右立板对称。</li><li>粘两块层板：夹在两块立板之间，上表面距底板上表面分别是 ${fmt(d.Oh[0])} mm 和 ${fmt(d.Oh[0] + d.t + d.Oh[1])} mm。</li><li>粘四个顶盖限位块，贴内角，上表面比箱体顶面低 ${fmt(d.t)} mm。</li><li>合上前板之前，先把一个抽屉放进去试推拉，顺畅后再沿线注胶。</li><li>用氯仿或二氯甲烷从针管注胶，胶量以缝线刚变透明为准，不流挂。</li><li>粘完 24 小时后再试水。</li></ol>`],
+    ['材料', `<p>浇铸亚克力，${col}。箱体、层板、立板、顶盖用 ${fmt(d.t)} mm 板，抽屉用 ${fmt(d.tt)} mm 板。同一厚度用同一批板材，避免色差。</p><p>管件外购，清单见开料清单的外购件表。PVC 或亚克力管均可。</p>`],
+    ['开料', `<ol><li>全部零件都是平板，可激光切割或 CNC 铣削，按零件图或 DXF 开料。</li><li>未注尺寸公差 ±0.2 mm。</li><li>抽屉前面板和抽屉侧板的宽度、高度公差取 0 到 −0.3 mm，宁小勿大，保证四周 ${fmt(d.g)} mm 缝隙。</li><li>抽屉口内角 R1.2，缺口内角 R1，其余按图。</li><li>层板和抽屉底板的圆孔是交错阵列，孔径和间距见零件图。</li></ol>`],
+    ['抛光', `<ol><li>前面、两端面、顶面的切割边抛光到透明。</li><li>粘接边保持切割面平整即可，不必抛光。</li><li>孔口去毛刺，不许崩边。</li></ol>`],
+    ['箱体粘接', `<ol><li>后板平放作底，走线缺口朝下，在左端。粘左端板和右端板，用靠模保证 90°。</li><li>粘底板，底面与立板下沿齐平。</li><li>粘两块立板：左立板距左端板内壁 ${fmt(d.cw)} mm，右立板对称，耳孔朝上并相互对正。右立板的通水缺口朝下。</li><li>粘两块层板：夹在两块立板之间，上表面距底板上表面分别是 ${fmt(d.Oh[0])} mm 和 ${fmt(d.Oh[0] + d.t + d.Oh[1])} mm。</li><li>粘四个顶盖限位块，贴内角，上表面比箱体顶面低 ${fmt(d.t)} mm。</li><li>合上前板之前，先把一个抽屉放进去试推拉，顺畅后再沿线注胶。</li><li>用氯仿或二氯甲烷从针管注胶，胶量以缝线刚变透明为准，不流挂。</li><li>粘完 24 小时后再试水。</li></ol>`],
     ['抽屉粘接', `<ol><li>每只抽屉 5 件：前面板、底板、两块侧板、后板，共做 ${fmt(D.trays.length)} 只。</li><li>底板嵌在四块侧板之间，底面与侧板主下沿齐平，支腿朝下。</li><li>侧板前端顶在前面板背面，前面板盖住腿口。</li><li>后板下沿与底板底面齐平。</li></ol>`],
-    ['试水与检验', `<ol><li>堵住出水孔，装箱体高度一半的水，静置 2 小时，粘接线不许渗漏。</li><li>通水 ${fmt(c.flow)} L/h：右水槽水位应低于 ${fmt(d.legH)} mm，抽屉里不积水。</li><li>三只抽屉推到底时前面板与前板齐平，缝隙均匀。</li></ol>`],
+    ['试水与检验', `<ol><li>堵住下水管孔，装箱体高度一半的水，静置 2 小时，粘接线不许渗漏。</li><li>通水 ${fmt(c.flow)} L/h：右水槽水位应低于 ${fmt(d.legH)} mm，抽屉里不积水。</li><li>三只抽屉推到底时前面板与前板齐平，缝隙均匀。</li><li>雨淋管能穿过两块立板的耳孔，不晃。</li></ol>`],
     ['包装', `<ol><li>抽屉取出单独包装，每只之间垫软膜。</li><li>外观面贴保护膜，粘接线处贴胶带防裂。</li></ol>`],
-    ['下单前请确认', `<ol><li>抽屉从箱体前面拉出，前面是面向房间的一侧。拉出 ${fmt(d.Dd)} mm 加上手的余量，这一侧不能被灯架或管线挡住。</li><li>两个孔都开在底板上：立管孔在左端管槽，出水孔在右端水槽，孔中心距后板 ${fmt(d.W / 2)} mm，垂直向下通到缸内水面。</li><li>箱体坐在缸口后沿上。装好滤材后约 ${fmt(c.totalKg)} kg，请确认缸沿或拉筋能承托。</li><li>箱体后板与缸的后壁齐平摆放。你的缸如果没有后拉筋，需要另做支架。</li><li>应急溢流孔开在前板右上角，出水受阻时水从这里流回缸内，而不是流到缸外。</li></ol>`]
+    ['下单前请确认', `<ol><li>抽屉从箱体前面拉出，前面是面向房间的一侧。拉出 ${fmt(d.Dd)} mm 加上手的余量，这一侧不能被灯架或管线挡住。</li><li>底板上的孔都垂直向下通到缸内：左端 ${d.nBars} 个立管孔，右端 1 个下水管孔，孔中心距后板 ${fmt(d.W / 2)} mm。</li><li>箱体坐在缸口后沿，四角垫约 8 mm 的垫块，电线从箱底下方的缝里经后板缺口引到缸后。</li><li>装好滤材后约 ${fmt(c.totalKg)} kg，请确认缸沿或拉筋能承托。没有拉筋需要另做支架。</li><li>下水管贴底，喷口朝左端的水泵吹。重力回水的落差只有缸水面到箱底这一段，按所填流量喷口流速约 ${fmt(c.vNoz)} m/s。要更强的水流，需要从水泵出水口另接一路。</li><li>应急溢流口开在前板右上角，出水受阻时水从这里流回缸内。</li><li>除油膜分支是缸内的管路，不在箱体加工范围内。</li></ol>`]
   ];
   return notes;
 }
+
 
 function renderPanel(tab) {
   if (!D || D.errors.length) return;
@@ -254,22 +262,25 @@ function buildPrint() {
   const register = `<div class="psheet__text"><table class="reg"><caption class="visually-hidden">设计参数</caption><tbody>
     <tr><th scope="row">用途</th><td>${fmt(P.tankL)} × ${fmt(P.tankD)} × ${fmt(P.tankH)} mm 鱼缸的上置过滤盒</td></tr>
     <tr><th scope="row">外形</th><td>${head}</td></tr>
-    <tr><th scope="row">结构</th><td>三层抽屉，上层过滤棉，下层两层滤材，滴流式</td></tr>
+    <tr><th scope="row">结构</th><td>三层抽屉，上层过滤棉，下层两层滤材，滴流式，雨淋管 ${d.nBars} 根</td></tr>
     <tr><th scope="row">板材</th><td>亚克力，箱体 ${fmt(d.t)} mm，抽屉 ${fmt(d.tt)} mm</td></tr>
     <tr><th scope="row">零件</th><td>${uniq.length} 种，共 ${uniq.reduce((s, q) => s + q.qty, 0)} 件，另有外购管件</td></tr>
-    <tr><th scope="row">开孔</th><td>底板左端立管孔 Ø${fmt(d.riserHole)}，右端出水孔 ${d.outlet.zs.length} × Ø${fmt(d.outletD)}，前板应急溢流口 ${fmt(d.overflow.w)} × ${fmt(d.overflow.h)}</td></tr>
+    <tr><th scope="row">开孔</th><td>底板左端立管孔 ${d.nBars} × Ø${fmt(d.riserHole)}，右端下水管孔 Ø${fmt(d.outlet.d)}，前板应急溢流口 ${fmt(d.overflow.w)} × ${fmt(d.overflow.h)}</td></tr>
     <tr><th scope="row">设计流量</th><td>${fmt(c.flow)} L/h，雨淋管 Ø${fmt(d.pipeOd)}</td></tr>
     <tr><th scope="row">装好滤材后重</th><td>约 ${fmt(c.totalKg)} kg</td></tr></tbody></table>
-    <h3 class="gap">下单前请确认</h3><ol><li>抽屉从箱体前面拉出，前面朝向房间。</li><li>立管孔和出水孔都开在底板上，垂直向下通到缸内。</li><li>箱体坐在缸口后沿，需要缸沿或拉筋承托。</li></ol></div>`;
+    <h3 class="gap">下单前请确认</h3><ol><li>抽屉从箱体前面拉出，前面朝向房间。</li><li>立管孔和下水管孔都开在底板上，垂直向下通到缸内。</li><li>箱体坐在缸口后沿，需要缸沿或拉筋承托。</li></ol></div>`;
   out.push(sheet('上滤盒加工图', stamp, `<div class="psheet__body psheet--coverbody">${hero}${register}</div>`, 'psheet--cover'));
 
   out.push(sheet('装配图 1，正视与侧剖', stamp, body2(fig(fit(frontElevation(D, { maxW: 420, maxH: 470 }), 455, 520), '正视图'), fig(fit(sideSection(D, { maxW: 420, maxH: 470 }), 455, 520), '侧剖面 A-A'))));
   out.push(sheet('装配图 2，俯视与水路', stamp, body2(fig(fit(planSection(D, { maxW: 520, maxH: 300 }), 455, 520), '俯视剖面 B-B'), fig(fit(flowSchematic(D, { maxW: 500, maxH: 400 }), 455, 520), '水路示意'))));
-  out.push(sheet('雨淋管钻孔图 P01', `${stamp}。外购 Ø${fmt(d.pipeOd)} 管一根，长 ${fmt(d.barLen)} mm`, `<div class="psheet__body one">${fig(fit(rainBar(D, { maxW: 760, maxH: 300 }), 961, 536), '展开图：横轴沿管长，纵轴是展开的周长，中心线对着管的最低点')}</div>`));
+  out.push(sheet('雨淋管钻孔图 P01', `${stamp}。外购 Ø${fmt(d.pipeOd)} 管 ${d.nBars} 根，各长 ${fmt(d.plumb.barLen)} mm`, `<div class="psheet__body one">${fig(fit(rainBar(D, { maxW: 760, maxH: 300 }), 961, 536), '展开图：横轴沿管长，纵轴是展开的周长，中心线对着管的最低点')}</div>`));
   const reg = `<div class="scroll"><table class="reg"><thead><tr><th scope="col">编号</th><th scope="col">名称</th><th scope="col" class="r">数量</th><th scope="col" class="r">厚</th><th scope="col" class="r">长 × 宽</th></tr></thead><tbody>${uniq.map((q) => `<tr><td class="num">${q.id.toUpperCase()}</td><td>${q.name}</td><td class="num r">${q.qty}</td><td class="num r">${q.th}</td><td class="num r">${fmt(q.w)} × ${fmt(q.h)}</td></tr>`).join('')}</tbody></table></div>`;
+  out.push(sheet('除油膜分支示意', stamp, body2(fig(fit(skimmerSchematic(D, { maxW: 330, maxH: 470 }), 455, 520), '加在水泵进水侧的缸内管路，箱体不加工'), `<div class="psheet__text"><h3>外购件</h3><table class="reg"><tbody><tr><th scope="row">三通</th><td>1 个，Ø20</td></tr><tr><th scope="row">调节阀</th><td>1 个，Ø20</td></tr><tr><th scope="row">进水网</th><td>1 个</td></tr><tr><th scope="row">伸缩管</th><td>1 根，Ø20 套 Ø25，调到水面</td></tr><tr><th scope="row">浮式除油膜头</th><td>1 个</td></tr></tbody></table><p class="gap">关小调节阀，水改从水面进，油膜被吸走。全部关死则只吸水面。</p></div>`)));
   out.push(sheet('装配图 3，爆炸图与零件明细', stamp, body2(fig(fit(exploded(D, { maxW: 420, maxH: 470 }), 455, 520), '爆炸图'), `<div class="psheet__text"><h3>零件明细</h3>${reg}</div>`)));
   const cutHtml = $('#cutList').innerHTML.replace(/<button[^>]*>[^<]*<\/button>/, '').replace(/ class="btn"/g, '');
-  out.push(sheet('开料清单', stamp, `<div class="psheet__body one psheet__body--mid"><div class="psheet__text">${cutHtml}</div></div>`));
+  const [cutA, cutB] = cutHtml.split(/(?=<section class="ledger">)/);
+  out.push(sheet('开料清单', stamp, `<div class="psheet__body one psheet__body--mid"><div class="psheet__text">${cutA}</div></div>`));
+  out.push(sheet('外购件', stamp, `<div class="psheet__body one psheet__body--mid"><div class="psheet__text">${cutB || ''}</div></div>`));
 
   uniq.forEach((q) => {
     const note = `<div class="psheet__text">${q.holes.length ? '<h3>特征坐标（mm）</h3>' : ''}${featTable(q)}<p>基准边是图的左边和下边。圆孔坐标是圆心，方孔和槽是左下角。${q.note}。</p></div>`;

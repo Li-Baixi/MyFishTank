@@ -65,10 +65,10 @@ export function createScene(container) {
   const labelLayer = document.createElement('div'); labelLayer.className = 'labels'; labelLayer.setAttribute('aria-hidden', 'true');
   container.appendChild(dimLayer); container.appendChild(labelLayer);
 
-  const S = { D: null, color: 'clear', xray: false, tank: true, labels: false, dims: true, flow: false, explode: 0, open: [0, 0, 0], clip: 1, view: 'iso' };
+  const S = { D: null, color: 'clear', xray: false, tank: true, labels: false, dims: true, flow: false, skimmer: true, explode: 0, open: [0, 0, 0], clip: 1, view: 'iso' };
   const plane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e6);
   const mats = {};
-  let meshes = [], tankGroup = null, plumbing = null, drops = null, labels = [], running = false, raf = 0, last = 0;
+  let meshes = [], tankGroup = null, plumbing = null, skimmer = null, drops = null, labels = [], running = false, raf = 0, last = 0;
   let camAnim = null;
 
   function makeMaterials() {
@@ -79,6 +79,9 @@ export function createScene(container) {
     Object.values(mats).forEach((m) => m.dispose());
     mats.face = new THREE.MeshPhysicalMaterial({ color: face.c, transparent: true, opacity: face.o, roughness: 0.22, metalness: 0, side: THREE.FrontSide, clippingPlanes: [plane], depthWrite: false });
     mats.edge = new THREE.LineBasicMaterial({ color: ink, transparent: true, opacity: style === 'white' ? 0.7 : 0.95, clippingPlanes: [plane] });
+    // perforated parts: hundreds of holes would read as white noise at full strength
+    mats.edgeSoft = new THREE.LineBasicMaterial({ color: ink, transparent: true, opacity: style === 'clear' ? 0.3 : 0.6, clippingPlanes: [plane] });
+    mats.faceSoft = new THREE.MeshPhysicalMaterial({ color: face.c, transparent: true, opacity: style === 'clear' ? 0.09 : face.o, roughness: 0.22, metalness: 0, side: THREE.FrontSide, clippingPlanes: [plane], depthWrite: false });
     mats.tank = new THREE.MeshBasicMaterial({ color: ink, transparent: true, opacity: 0.05, side: THREE.DoubleSide, depthWrite: false });
     mats.tankEdge = new THREE.LineBasicMaterial({ color: ink, transparent: true, opacity: 0.4 });
     mats.water = new THREE.MeshBasicMaterial({ color: ink, transparent: true, opacity: 0.07, depthWrite: false });
@@ -98,7 +101,8 @@ export function createScene(container) {
     const d = D.dims;
 
     D.parts.forEach((q) => {
-      const geo = new THREE.ExtrudeGeometry(shapeOf(q), { depth: q.th, bevelEnabled: false, curveSegments: 6 });
+      const perforated = q.holes.length > 40;
+      const geo = new THREE.ExtrudeGeometry(shapeOf(q), { depth: q.th, bevelEnabled: false, curveSegments: perforated ? 8 : 6 });
       const f = q.fr;
       geo.applyMatrix4(new THREE.Matrix4().makeBasis(V(f.U), V(f.V), V(f.N)).setPosition(V(f.origin)));
       // centre each part on its own origin so transparent parts sort by real depth
@@ -106,9 +110,10 @@ export function createScene(container) {
       const c = new THREE.Vector3(); geo.boundingBox.getCenter(c);
       geo.translate(-c.x, -c.y, -c.z);
       const mesh = new THREE.Mesh(geo, mats.face);
-      const edge = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), mats.edge);
+      const edge = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), perforated ? mats.edgeSoft : mats.edge);
       mesh.add(edge);
       mesh.userData.part = q;
+      mesh.userData.perforated = perforated;
       mesh.position.copy(c);
       scene.add(mesh);
       meshes.push({ mesh, edge, q, c });
@@ -125,26 +130,56 @@ export function createScene(container) {
     tankGroup.add(glass, water);
     scene.add(tankGroup);
 
-    // plumbing: riser, elbow, rain bar with its holes, end cap, pump
+    // plumbing: risers with elbows, rain bars with their holes and end caps, the down pipe with its
+    // bottom run and nozzle, the pump with its outlet manifold, and the surface skimmer branch
     plumbing = new THREE.Group();
-    const od = d.pipeOd, r = od / 2, rb = od * 1.2;
-    const cyl = (len, rad) => new THREE.CylinderGeometry(rad, rad, len, 28, 1, false);
-    const put = (geo, x, y, z, rx = 0, rz = 0) => { const m = new THREE.Mesh(geo, mats.pipe); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), mats.pipeEdge)); plumbing.add(m); return m; };
-    const pumpTop = -T.tankH + 70;
-    put(cyl(d.bar.y - rb - pumpTop, r), d.riser.x, (d.bar.y - rb + pumpTop) / 2, d.riser.z);
-    const elbow = new THREE.Mesh(new THREE.TorusGeometry(rb, r, 16, 24, Math.PI / 2), mats.pipe);
-    elbow.position.set(d.riser.x + rb, d.bar.y - rb, d.riser.z); elbow.rotation.z = Math.PI / 2; elbow.add(new THREE.LineSegments(new THREE.EdgesGeometry(elbow.geometry, 20), mats.pipeEdge)); plumbing.add(elbow);
-    put(cyl(d.bar.x1 - d.riser.x - rb, r), (d.bar.x1 + d.riser.x + rb) / 2, d.bar.y, d.riser.z, 0, Math.PI / 2);
-    put(cyl(4, r + 1.5), d.bar.x1 - 2, d.bar.y, d.riser.z, 0, Math.PI / 2);
-    const holeGeo = new THREE.CylinderGeometry(1.6, 1.6, 2.4, 10);
-    d.rain.xs.forEach((x) => [0.5, -0.5].forEach((s) => {
-      const a = Math.PI / 2 + s * 0.55, m = new THREE.Mesh(holeGeo, mats.edge2 || (mats.edge2 = new THREE.MeshBasicMaterial({ color: S.bg })));
-      m.position.set(x, d.bar.y - Math.sin(a) * r, d.riser.z + Math.cos(a) * r * -1);
-      m.rotation.x = Math.PI / 2 - a; plumbing.add(m);
-    }));
-    put(cyl(8, r + 4), d.riser.x, pumpTop + 2, d.riser.z);
-    const pump = new THREE.Mesh(new THREE.BoxGeometry(110, 64, 64), mats.pipe); pump.position.set(d.riser.x + 20, pumpTop - 32, d.riser.z); pump.add(new THREE.LineSegments(new THREE.EdgesGeometry(pump.geometry), mats.pipeEdge)); plumbing.add(pump);
-    scene.add(plumbing);
+    const od = d.pipeOd, r = od / 2, rb = d.rb, dn = d.down;
+    const cyl = (len, rad) => new THREE.CylinderGeometry(rad, rad, len, 24, 1, false);
+    const add = (geo, x, y, z, rx = 0, ry = 0, rz = 0, mat = mats.pipe) => {
+      const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
+      m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), mats.pipeEdge)); plumbing.add(m); return m;
+    };
+    const pumpTop = -T.tankH + 70, manY = pumpTop + rb, zs = d.bar.zs;
+    const holeGeo = new THREE.CylinderGeometry(1.7, 1.7, 3, 10);
+    // pump and the manifold that splits its outlet to the risers
+    add(new THREE.BoxGeometry(110, 64, 64), d.riser.x + 20, pumpTop - 32, d.outlet.z);
+    add(cyl(rb, r), d.riser.x, pumpTop + rb / 2, d.outlet.z);
+    add(cyl((zs[zs.length - 1] - zs[0]) + od, r), d.riser.x, manY, (zs[0] + zs[zs.length - 1]) / 2, Math.PI / 2);
+    zs.forEach((z) => add(new THREE.SphereGeometry(r, 16, 12), d.riser.x, manY, z, 0, 0, 0, mats.pipe));
+    add(new THREE.SphereGeometry(r, 16, 12), d.riser.x, manY, d.outlet.z, 0, 0, 0, mats.pipe);
+    zs.forEach((z) => {
+      // riser, elbow turning into +x, rain bar, its holes, the cap
+      add(cyl(d.bar.y - rb - manY, r), d.riser.x, (d.bar.y - rb + manY) / 2, z);
+      const elbow = new THREE.Mesh(new THREE.TorusGeometry(rb, r, 12, 20, Math.PI / 2), mats.pipe);
+      elbow.position.set(d.riser.x + rb, d.bar.y - rb, z); elbow.rotation.z = Math.PI / 2;
+      elbow.add(new THREE.LineSegments(new THREE.EdgesGeometry(elbow.geometry, 20), mats.pipeEdge)); plumbing.add(elbow);
+      add(cyl(d.bar.x1 - d.bar.x0, r), (d.bar.x0 + d.bar.x1) / 2, d.bar.y, z, 0, 0, Math.PI / 2);
+      d.rain.xs.forEach((x) => {
+        const m = new THREE.Mesh(holeGeo, mats.edge2 || (mats.edge2 = new THREE.MeshBasicMaterial({ color: S.bg })));
+        m.position.set(x, d.bar.y - r + 1, z); plumbing.add(m);
+      });
+      add(cyl(8, r + 1.5), d.bar.x1 - 4, d.bar.y, z, 0, 0, Math.PI / 2);
+    });
+    // down pipe: through the floor, down to near the tank bottom, elbow, run toward the pump, nozzle
+    add(cyl(2 - (dn.yRun + rb), dn.od / 2), dn.x, (2 + dn.yRun + rb) / 2, dn.z);
+    const low = new THREE.Mesh(new THREE.TorusGeometry(rb, dn.od / 2, 12, 20, Math.PI / 2), mats.pipe);
+    low.position.set(dn.x - rb, dn.yRun + rb, dn.z); low.rotation.z = -Math.PI / 2;
+    low.add(new THREE.LineSegments(new THREE.EdgesGeometry(low.geometry, 20), mats.pipeEdge)); plumbing.add(low);
+    add(cyl(dn.run, dn.od / 2), dn.x - rb - dn.run / 2, dn.yRun, dn.z, 0, 0, Math.PI / 2);
+    add(cyl(12, dn.nozzleId / 2 + 1.5), dn.x - rb - dn.run - 6, dn.yRun, dn.z, 0, 0, Math.PI / 2);
+    // surface skimmer branch on the pump intake: tee, valve and strainer on the bottom intake,
+    // telescopic pipe up to the water line, float head
+    skimmer = new THREE.Group();
+    const sx = d.riser.x + 20, sy = pumpTop - 32, sz = d.outlet.z + 96, surf = -(T.tankH - T.tankWater), skr = 8;
+    const addS = (geo, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = add(geo, x, y, z, rx, ry, rz); plumbing.remove(m); skimmer.add(m); return m; };
+    addS(cyl(64, skr), sx, sy, d.outlet.z + 32 + 32, Math.PI / 2);
+    addS(new THREE.SphereGeometry(skr, 14, 10), sx, sy, sz);
+    addS(cyl(surf + 6 - sy, skr), sx, (surf + 6 + sy) / 2, sz);
+    addS(cyl(14, 34), sx, surf + 4, sz);
+    addS(cyl(56, skr), sx + 28 + skr, sy, sz, 0, 0, Math.PI / 2);
+    addS(new THREE.BoxGeometry(22, 22, 26), sx + 44, sy, sz);
+    addS(new THREE.SphereGeometry(16, 14, 10), sx + 56 + skr * 2 + 14, sy, sz);
+    plumbing.add(skimmer);
 
     // droplets for the flow demo
     const N = 110, dg = new THREE.SphereGeometry(2.6, 8, 6);
@@ -166,16 +201,20 @@ export function createScene(container) {
     setView(S.view, true);
   }
 
-  // One droplet's journey: pump, riser, elbow, rain bar, a hole, three trays, floor, outlet.
+  // One droplet's journey: pump, riser, elbow, rain bar, a hole, three trays, along the floor
+  // under the bottom tray, through the drain notch of the right divider, down the pipe, out of the nozzle.
   function newDrop(seed, anywhere) {
-    const d = S.D.dims, T = S.D.p;
-    const xi = Math.floor(seed * d.rain.xs.length) % d.rain.xs.length;
+    const d = S.D.dims, T = S.D.p, dn = d.down;
+    const bi = Math.floor(seed * d.nBars) % d.nBars, bz = d.bar.zs[bi];
+    const xi = Math.floor(seed * 97 * d.rain.xs.length) % d.rain.xs.length, xh = d.rain.xs[xi];
+    const yF = d.t + 2, yR = d.t + d.legH / 2, pumpTop = -T.tankH + 70;
     const segs = [
-      { a: [d.riser.x, -T.tankH + 70, d.riser.z], b: [d.riser.x, d.bar.y - d.pipeOd * 1.2, d.riser.z], v: 150 },
-      { a: [d.riser.x, d.bar.y, d.riser.z], b: [d.rain.xs[xi], d.bar.y, d.riser.z], v: 150 },
-      { a: [d.rain.xs[xi], d.bar.y - d.pipeOd / 2, d.riser.z], b: [d.rain.xs[xi], d.t + 3, d.riser.z], v: 55 },
-      { a: [d.rain.xs[xi], d.t + 3, d.riser.z], b: [d.outlet.x, d.t + 3, d.outlet.zs[xi % d.outlet.zs.length]], v: 110 },
-      { a: [d.outlet.x, d.t, d.outlet.zs[xi % d.outlet.zs.length]], b: [d.outlet.x, -70, d.outlet.zs[xi % d.outlet.zs.length]], v: 130 }
+      { a: [d.riser.x, pumpTop, bz], b: [d.riser.x, d.bar.y - d.rb, bz], v: 150 },
+      { a: [d.riser.x, d.bar.y, bz], b: [xh, d.bar.y, bz], v: 150 },
+      { a: [xh, d.bar.y - d.pipeOd / 2, bz], b: [xh, yF, bz], v: 55 },
+      { a: [xh, yR, bz], b: [dn.x, yR, d.outlet.z], v: 110 },
+      { a: [dn.x, d.t, d.outlet.z], b: [dn.x, dn.yRun, d.outlet.z], v: 130 },
+      { a: [dn.x - d.rb, dn.yRun, d.outlet.z], b: [dn.x - d.rb - dn.run - 40, dn.yRun, d.outlet.z], v: 90 }
     ];
     let total = 0; segs.forEach((s) => { s.len = Math.hypot(...s.a.map((v, i) => v - s.b[i])); s.t0 = total; total += s.len / s.v; });
     return { segs, total, t: anywhere ? Math.random() * total : 0 };
@@ -218,6 +257,7 @@ export function createScene(container) {
       const a = project(e.a, w, h), b = project(e.b, w, h);
       if (a[2] > 1 || b[2] > 1) return;
       const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+      if (len < 60) return; // seen edge on, the string has nothing to measure
       // outward: away from the box centre
       let nx = -dy / len, ny = dx / len;
       if ((mx - c[0]) * nx + (my - c[1]) * ny < 0) { nx = -nx; ny = -ny; }
@@ -253,6 +293,7 @@ export function createScene(container) {
     });
     if (tankGroup) tankGroup.visible = S.tank;
     if (plumbing) plumbing.position.set(0, S.explode * 110, 0);
+    if (skimmer) skimmer.visible = S.skimmer;
     plane.constant = S.clip >= 0.999 ? 1e6 : S.clip * D.dims.W;
     const flowOn = S.flow && S.explode < 0.02 && S.open.every((o) => o < 0.05);
     if (drops) drops.visible = flowOn;
@@ -262,7 +303,9 @@ export function createScene(container) {
     iso: (d) => [[d.L / 2 - 400, d.H / 2 + 300, d.W / 2 + 760], [d.L / 2, d.H / 2 - 40, d.W / 2]],
     front: (d) => [[d.L / 2, d.H / 2 - 40, d.W / 2 + 900], [d.L / 2, d.H / 2 - 40, d.W / 2]],
     side: (d) => [[d.L / 2 + 820, d.H / 2 - 40, d.W / 2], [d.L / 2, d.H / 2 - 40, d.W / 2]],
-    top: (d) => [[d.L / 2, 980, d.W / 2 + 1], [d.L / 2, 0, d.W / 2]]
+    top: (d) => [[d.L / 2, 980, d.W / 2 + 1], [d.L / 2, 0, d.W / 2]],
+    // the whole tank: down pipe, nozzle and skimmer branch in place
+    tank: (d) => { const T = S.D.p, ty = (d.H - T.tankH) / 2 - 30; return [[d.L / 2 - 500, ty + 310, d.W / 2 + 1440], [d.L / 2, ty + 20, d.W / 2 - 60]]; }
   };
   function setView(name, instant) {
     S.view = name;
@@ -272,6 +315,7 @@ export function createScene(container) {
     const to = { p: V(tgt).add(V(pos).sub(V(tgt)).multiplyScalar(back)), t: V(tgt) };
     if (instant || reduced()) { camera.position.copy(to.p); controls.target.copy(to.t); camAnim = null; controls.update(); render(0); return; }
     camAnim = { from: { p: camera.position.clone(), t: controls.target.clone() }, to, k: 0 };
+    requestRender();
   }
 
   function render(dt) {
@@ -322,7 +366,7 @@ export function createScene(container) {
       }
       S[k] = v;
       if (k === 'open') S.open = v.slice();
-      if (k === 'color' || k === 'xray') { makeMaterials(); meshes.forEach(({ mesh, edge }) => { mesh.material = mats.face; edge.material = mats.edge; }); }
+      if (k === 'color' || k === 'xray') { makeMaterials(); meshes.forEach(({ mesh, edge }) => { mesh.material = mesh.userData.perforated ? mats.faceSoft : mats.face; edge.material = mesh.userData.perforated ? mats.edgeSoft : mats.edge; }); }
       applyState();
       requestRender();
     },

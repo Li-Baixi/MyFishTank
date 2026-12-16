@@ -43,11 +43,13 @@
               <input type="radio" name="view" id="v-front" value="front"><label for="v-front">正视</label>
               <input type="radio" name="view" id="v-side" value="side"><label for="v-side">侧视</label>
               <input type="radio" name="view" id="v-top" value="top"><label for="v-top">俯视</label>
+              <input type="radio" name="view" id="v-tank" value="tank"><label for="v-tank">整缸</label>
             </fieldset>
             <button class="btn" type="button" data-toggle="tank" aria-pressed="true">鱼缸参照</button>
             <button class="btn" type="button" data-toggle="dims" aria-pressed="true">尺寸线</button>
             <button class="btn" type="button" data-toggle="labels" aria-pressed="false">零件编号</button>
             <button class="btn" type="button" data-toggle="flow" aria-pressed="false">水流演示</button>
+            <button class="btn" type="button" data-toggle="skimmer" aria-pressed="true">除油膜分支</button>
             <button class="btn" type="button" id="shot">保存图片</button>
           </div>
           <div class="viewport" id="viewport"></div>
@@ -92,6 +94,11 @@
               <p class="cell"><span class="lab" id="l-od">雨淋管外径</span>
                 <span class="choice" role="radiogroup" aria-labelledby="l-od"><input type="radio" name="pipeOd" id="od-20" value="20"><label for="od-20">20 mm</label><input type="radio" name="pipeOd" id="od-25" value="25" checked><label for="od-25">25 mm</label><input type="radio" name="pipeOd" id="od-32" value="32"><label for="od-32">32 mm</label></span></p>
               <p class="cell"><label for="p-flow">水泵流量</label><input id="p-flow" name="flow" type="number" inputmode="numeric" min="100" max="3000" step="50" required><span class="unit">L/h</span></p>
+              <p class="cell"><span class="lab" id="l-bars">雨淋管</span>
+                <span class="choice" role="radiogroup" aria-labelledby="l-bars"><input type="radio" name="bars" id="bars-1" value="1"><label for="bars-1">单排</label><input type="radio" name="bars" id="bars-2" value="2" checked><label for="bars-2">前后双排</label></span></p>
+              <p class="cell"><span class="lab" id="l-down">下水管外径</span>
+                <span class="choice" role="radiogroup" aria-labelledby="l-down"><input type="radio" name="downOd" id="dn-25" value="25"><label for="dn-25">25 mm</label><input type="radio" name="downOd" id="dn-32" value="32" checked><label for="dn-32">32 mm</label><input type="radio" name="downOd" id="dn-40" value="40"><label for="dn-40">40 mm</label></span></p>
+              <p class="cell"><label for="p-nozzleId">喷口内径</label><input id="p-nozzleId" name="nozzleId" type="number" inputmode="numeric" min="10" max="60" step="1" required><span class="unit">mm</span></p>
               <p class="cell"><span class="lab" id="l-color">亚克力</span>
                 <span class="choice" role="radiogroup" aria-labelledby="l-color"><input type="radio" name="color" id="c-clear" value="clear" checked><label for="c-clear">透明</label><input type="radio" name="color" id="c-white" value="white"><label for="c-white">瓷白</label><input type="radio" name="color" id="c-black" value="black"><label for="c-black">黑色</label></span></p>
             </div>
@@ -107,7 +114,7 @@
 
     <section class="panel" id="panel-assembly" role="tabpanel" aria-labelledby="tab-assembly" hidden>
       <h2 class="panel__head">装配图</h2>
-      <p class="panel__lede">六个视图都由当前参数生成。剖面是真实剖切：画出的每一块都是板材被切到的位置。</p>
+      <p class="panel__lede">七个视图都由当前参数生成。剖面是真实剖切：画出的每一块都是板材被切到的位置。</p>
       <div class="sheets" id="sheets"></div>
     </section>
 

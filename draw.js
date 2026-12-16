@@ -10,8 +10,8 @@ const textW = (s, ts = 12) => [...String(s)].reduce((w, ch) => w + (ch.charCodeA
 const uniqSorted = (arr) => [...new Set(arr.map((v) => r(v)))].sort((a, b) => a - b);
 
 export const FEATURE_NAME = {
-  overflow: '应急溢流口', slot: '漏水槽', tslot: '沥水槽', lidgrip: '抠手孔', grip: '抠手槽',
-  '立管孔': '立管孔', '出水孔': '出水孔'
+  overflow: '应急溢流口', slot: '漏水孔', tslot: '沥水孔', lidgrip: '抠手孔', grip: '抠手槽',
+  riser: '立管孔', outlet: '下水管孔', tabL: '耳孔（穿弯头）', tabR: '耳孔（托雨淋管）'
 };
 export function featureName(h) {
   if (!h.label) return h.k === 'c' ? '圆孔' : '矩形孔';
@@ -57,7 +57,7 @@ class Sheet {
     this.line(x1, y, x2, y); this.tick(x1, y); this.tick(x2, y);
     if (yFrom != null) { const d = Math.sign(y - yFrom) || 1; [x1, x2].forEach((x) => this.line(x, yFrom + 4 * d, x, y + 3 * d, 'de')); }
     if (Math.abs(x2 - x1) >= textW(label, this.ts) + 6) this.text((x1 + x2) / 2, y - 4, label, 'dt');
-    else this.text(Math.max(x1, x2) + 8, y - 4, label, 'dt', 'start');
+    else this.text(Math.min(x1, x2) - 8, y - 4, label, 'dt', 'end');
     return this;
   }
   dimV(x, y1, y2, label, xFrom) {
@@ -150,19 +150,32 @@ export function partDrawing(q, opt = {}) {
     sh.text(xD + 14, yT - 12 - gi * 18, `${list.length} 槽 ${fmt(h0.w)} × ${fmt(h0.h)}`, 'lb', 'start');
   });
 
-  // circles: position of the first from both datums, count x pitch when in a row
+  // circles: the first from both datums; a row of them also gets count x pitch; a staggered
+  // grid gets the column pitch, the row pitch and one label instead of a chain per row.
   circG.forEach((list, ci) => {
-    const h0 = list[0], ys = uniqSorted(list.map((h) => h.y));
+    const h0 = list[0];
     const yD = yB + 34 + 32 * (ci + 1), xD = xL - 38 - 32 * (ci + 1), rad = h0.d / 2 * s;
+    const ys = uniqSorted(list.map((h) => h.y)), xs = uniqSorted(list.map((h) => h.x));
+    const perRow = {};
+    list.forEach((h) => { perRow[h.y] = (perRow[h.y] || 0) + 1; });
+    const cols = Math.max(...Object.values(perRow));
     sh.chainH([0, h0.x].map(X), yD, yB);
-    sh.chainV([0, ...ys].map(Y), xD, xL);
-    const last = list.find((h) => h.y === ys[ys.length - 1]);
-    if (list.length > 1) {
-      const t = `${list.length} × Ø${fmt(h0.d)}`;
-      const right = X(h0.x) + rad + textW(t) + 10 < xR + 150;
-      sh.text(X(last.x) + (right ? rad + 8 : -rad - 8), Y(last.y) + 4, t, 'lb', right ? 'start' : 'end');
-    } else if (rad >= 14) sh.text(X(h0.x), Y(h0.y) + 4, `Ø${fmt(h0.d)}`, 'lb');
-    else sh.leader(X(h0.x) + rad * 0.7, Y(h0.y) - rad * 0.7, X(h0.x) + rad + 14, Y(h0.y) - rad - 12, `Ø${fmt(h0.d)}`);
+    sh.chainV([0, h0.y].map(Y), xD, xL);
+    if (list.length > 8 && xs.length > 3 && ys.length > 2) {
+      const pitch = r(2 * (xs[1] - xs[0])), rowPitch = r(ys[1] - ys[0]);
+      sh.dimH(X(h0.x), X(h0.x + (cols - 1) * pitch), yD, cols + ' × ' + fmt(pitch), yB);
+      sh.dimV(xD, Y(h0.y), Y(h0.y + (ys.length - 1) * rowPitch), ys.length + ' × ' + fmt(rowPitch), xL);
+      const last = list[list.length - 1];
+      sh.leader(X(last.x), Y(last.y), xR + 46, yT - 16, list.length + ' × Ø' + fmt(h0.d) + '，交错排列');
+    } else if (list.length > 1) {
+      const sameX = xs.length === 1;
+      if (sameX) sh.dimV(xD, Y(ys[0]), Y(ys[ys.length - 1]), list.length + ' × ' + fmt(r((ys[ys.length - 1] - ys[0]) / (ys.length - 1))), xL);
+      else { sh.dimH(X(xs[0]), X(xs[xs.length - 1]), yD, list.length + ' × ' + fmt(r((xs[xs.length - 1] - xs[0]) / (xs.length - 1))), yB); sh.chainV([0, h0.y].map(Y), xD, xL); }
+      const t = list.length + ' × Ø' + fmt(h0.d);
+      const right = X(h0.x) + rad + textW(t, sh.ts) + 10 < xR + 150;
+      sh.text(X(h0.x) + (right ? rad + 8 : -rad - 8), Y(h0.y) + 4, t, 'lb', right ? 'start' : 'end');
+    } else if (rad >= 14) sh.text(X(h0.x), Y(h0.y) + 4, 'Ø' + fmt(h0.d), 'lb');
+    else sh.leader(X(h0.x) + rad * 0.7, Y(h0.y) - rad * 0.7, X(h0.x) + rad + 14, Y(h0.y) - rad - 12, 'Ø' + fmt(h0.d));
   });
 
   // open notch in the outline edge (tray side wall legs)

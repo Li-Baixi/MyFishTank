@@ -14,15 +14,18 @@
 
 export const DEFAULTS = {
   L: 450,        // box length
-  W: 180,        // box depth (150 or 180)
+  W: 180,        // box depth (150, 180 or 200)
   t: 5,          // body sheet thickness
   tt: 4,         // tray sheet thickness
   g: 1,          // reveal gap around a drawer front
-  legH: 8,       // tray legs: clearance under the tray bottom (drainage gap)
+  legH: 14,      // tray legs: clearance under the tray bottom (drainage gap)
   legLen: 30,    // tray legs length along the depth
-  Oh: [66, 66, 66], // opening height of the three layers, bottom to top
+  Oh: [72, 72, 72], // opening height of the three layers, bottom to top
   Rz: 48,        // rain zone clear height above the top tray
   pipeOd: 25,    // rain bar / riser pipe outside diameter (20, 25, 32)
+  bars: 2,       // rain bars: 1 down the middle, or 2 side by side
+  downOd: 32,    // down pipe outside diameter (DN20 = 25, DN25 = 32)
+  nozzleId: 24,  // bore of the bottom-blowing nozzle at the end of the down pipe
   flow: 600,     // pump flow rate, litres per hour
   mediaDepth: 50,  // media bed depth in a tray, for the volume figures
   tankL: 450, tankD: 350, tankH: 500, tankWater: 460, // context only
@@ -38,7 +41,7 @@ const r1 = (n) => Math.round(n * 1000) / 1000;
 function rect(x, y, w, h, rad = 0) { return { k: 'r', x, y, w, h, r: rad }; }
 function circ(x, y, d) { return { k: 'c', x, y, d }; }
 // Sheet outline as a polygon, counter clockwise from the lower left corner.
-// An open notch cut in from one edge is outline, not a hole.
+// An open notch cut in from the bottom edge is outline, not a hole.
 function outlineOf(w, h, notch) {
   const pts = [[0, 0]];
   if (notch) pts.push([notch.x, 0], [notch.x, notch.h], [notch.x + notch.w, notch.h], [notch.x + notch.w, 0]);
@@ -47,14 +50,19 @@ function outlineOf(w, h, notch) {
 }
 const area2 = (pts) => Math.abs(pts.reduce((s, p, i) => { const q = pts[(i + 1) % pts.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
 
-// Centre a run of n slots of width sw inside a span, returning their start coordinates.
-function slotRun(span, sw, pitch, edge) {
-  const n = Math.max(1, Math.floor((span - 2 * edge - sw) / pitch) + 1);
-  const total = (n - 1) * pitch + sw;
-  const start = (span - total) / 2;
-  const out = [];
-  for (let i = 0; i < n; i++) out.push(round1(start + i * pitch));
-  return { n, start, end: round1(start + (n - 1) * pitch + sw), xs: out };
+// Staggered grid of round holes, centred in the panel: rows pitch*sqrt(3)/2 apart,
+// every other row shifted half a pitch. Returns the holes and the pattern figures.
+export function holeGrid(w, h, d, pitch, edge) {
+  const rowPitch = pitch * Math.sqrt(3) / 2;
+  const cols = Math.max(1, Math.floor((w - 2 * edge - d) / pitch) + 1);
+  const rows = Math.max(1, Math.floor((h - 2 * edge - d) / rowPitch) + 1);
+  const x0 = (w - (cols - 1) * pitch) / 2, y0 = (h - (rows - 1) * rowPitch) / 2;
+  const holes = [];
+  for (let r = 0; r < rows; r++) {
+    const odd = r % 2 === 1;
+    for (let c = 0; c < (odd ? cols - 1 : cols); c++) holes.push(circ(r1(x0 + (odd ? pitch / 2 : 0) + c * pitch), r1(y0 + r * rowPitch), d));
+  }
+  return { holes, cols, rows, x0: r1(x0), y0: r1(y0), pitch, rowPitch: r1(rowPitch), d, n: holes.length };
 }
 
 function frame(U, V, origin) {
@@ -68,17 +76,19 @@ const X = [1, 0, 0], Yc = [0, 1, 0], Zc = [0, 0, 1];
 function part(o) {
   const outline = o.outline || outlineOf(o.w, o.h);
   const area = area2(outline) - o.holes.reduce((s, h) => s + (h.k === 'c' ? Math.PI * h.d * h.d / 4 : h.w * h.h), 0);
-  const sig = JSON.stringify([outline, o.th, o.holes]);
+  const sig = JSON.stringify([outline, o.th, o.holes.map((h) => [h.k, h.x, h.y, h.d || '', h.w || '', h.h || ''])]);
   return { ...o, outline, area, mass: Math.round(area * o.th * ACRYLIC_DENSITY * 1000) / 1000, qty: 1, sig, group: o.group || 'body' };
 }
 
 export function build(pIn) {
   const p = { ...DEFAULTS, ...pIn, Oh: [...(pIn.Oh || DEFAULTS.Oh)] };
-  const { L, W, t, tt, g, legH, legLen, Rz, pipeOd, flow } = p;
-  const cw = p.cw || pipeOd + 11;            // end channel clear width (fits the elbow socket)
+  const { L, W, t, tt, g, legH, legLen, Rz, pipeOd, flow, downOd, nozzleId, tankH, tankWater } = p;
+  const nBars = p.bars === 1 ? 1 : 2;
+  const cw = p.cw || Math.max(pipeOd + 11, downOd + 4);   // end channel: fits the elbow socket and the down pipe
   const socketOd = pipeOd + 6.5;             // PVC socket outside diameter
-  const riserHole = pipeOd + 5;              // floor hole the riser passes through
-  const outletD = pipeOd + 2;                // outlet holes take the same pipe as a down pipe
+  const socketDepth = round1(pipeOd * 0.75); // how far a pipe sits in a socket
+  const rb = round1(pipeOd * 1.2);           // centreline bend radius of the fittings
+  const riserHole = pipeOd + 5;              // floor hole a riser passes through
   const Di = W - 2 * t;                      // inner depth
   const Li = L - 2 * t;                      // inner length between the end walls
   const divL0 = t + cw, divL1 = t + cw + t;  // left divider x range
@@ -86,9 +96,9 @@ export function build(pIn) {
   const zoneW = zoneX1 - zoneX0;
   const railW = t + cw + t;                  // front stile width at each end
 
-  // Vertical stack
-  const z1 = t;                              // floor top = bottom opening bottom
-  // From the floor top: opening 1, shelf 1, opening 2, shelf 2, opening 3, rain zone, lid.
+  // Vertical stack, from the floor top: opening 1, shelf 1, opening 2, shelf 2,
+  // opening 3, rain zone, lid.
+  const z1 = t;
   const z2 = z1 + p.Oh[0];                   // shelf 1 bottom
   const z3 = z2 + t;                         // shelf 1 top = middle opening bottom
   const z4 = z3 + p.Oh[1];                   // shelf 2 bottom
@@ -98,7 +108,23 @@ export function build(pIn) {
   const H = z7 + t;
   const openLo = [z1, z3, z5];
   const shelfTop = [z3, z5];                // shelf upper faces
-  const hDiv = z6 - t;
+  const tabClear = 2;                        // lid clearance over the divider tabs
+  const hDiv = round1(z7 - tabClear - t);   // dividers run up under the lid: their tabs carry the rain bars
+
+  // Tray dimensions (drawer front inset in the opening, legs on the shelf below)
+  const Wd = zoneW - 2 * g;          // tray outer width
+  const Dd = Di + t - 1;             // tray outer depth: front face flush, 1 mm stop clearance
+
+  // Rain bars: one on the centre line, or two at the quarter points of the tray depth
+  const barGapHalf = round1((Dd - 2 * tt) / 4);
+  const barZ = nBars === 1 ? [round1(W / 2)] : [round1(W / 2 - barGapHalf), round1(W / 2 + barGapHalf)];
+  const barY = round1(z6 + Rz / 2);
+  const holeL = round1(socketOd + 2.5);      // left tab: the elbow socket passes through
+  const holeR = pipeOd + 2;                  // right tab: a close fit on the bare pipe
+
+  // Floor openings, in world coordinates
+  const riser = { x: round1(t + cw / 2), zs: barZ };           // risers, one under each bar
+  const outlet = { x: round1(L - t - cw / 2), z: round1(W / 2), d: downOd }; // one hole for the down pipe
 
   const errors = [];
   const warn = [];
@@ -107,30 +133,30 @@ export function build(pIn) {
   });
   if (zoneW < 200) errors.push('抽屉区长度不足 200 mm，请加长箱体或缩小管槽');
   if (Di < 100) errors.push('箱体深度太小');
+  if (cw < socketOd + 3) errors.push('管槽净宽放不下弯头承口');
+  if (cw < downOd + 3) errors.push('管槽净宽放不下下水管');
 
-  // ---- Tray dimensions (drawer front inset in the opening, legs on the shelf below)
-  const Wd = zoneW - 2 * g;          // tray outer width
-  const Dd = Di + t - 1;             // tray outer depth: front face flush, 1 mm stop clearance
+  // Openings that are outline notches
+  const cableNotch = { x: t + 6, w: 16, h: 10 };                       // rear wall, bottom edge, left end
+  const drainNotch = { x: 20, w: round1(Di - 40), h: legH + 2 };       // right divider, bottom edge
 
-  // ---- Floor. Sheet frame: u = x - t, v = z - t (top view)
-  const riser = { x: round1(t + cw / 2), z: round1(W / 2) };          // world
-  const outlet = { x: round1(L - t - cw / 2), zs: [-32, 0, 32].map((d) => round1(W / 2 + d)) }; // world z
-  const floorHoleList = [{ ...circ(r1(riser.x - t), r1(riser.z - t), riserHole), label: '立管孔' }];
-  outlet.zs.forEach((z) => floorHoleList.push({ ...circ(r1(outlet.x - t), r1(z - t), outletD), label: '出水孔' }));
+  const floorHoles = [
+    ...barZ.map((z) => ({ ...circ(r1(riser.x - t), r1(z - t), riserHole), label: 'riser' })),
+    { ...circ(r1(outlet.x - t), r1(outlet.z - t), downOd), label: 'outlet' }
+  ];
 
   const parts = [];
 
   parts.push(part({
-    id: 'A01', name: '底板', th: t, group: 'body', w: Li, h: Di,
-    holes: floorHoleList,
+    id: 'A01', name: '底板', th: t, group: 'body', w: Li, h: Di, holes: floorHoles,
     fr: frame(X, Zc, [t, t, t]),
     note: '四周与四块立板内壁粘接，底面与立板下沿齐平'
   }));
 
   // ---- Front wall with three openings and the emergency overflow
   const frontHoles = p.Oh.map((o, i) => ({ ...rect(zoneX0, openLo[i], zoneW, o, 1.2), label: '抽屉口' + i }));
-  // Emergency overflow: a slot in the top rail over the tank side. If the outlet blocks, the
-  // whole pump flow leaves here back into the tank instead of over the lid seams.
+  // A slot in the top rail over the tank side: if the outlet blocks, the whole pump flow
+  // leaves here back into the tank instead of over the lid seams.
   const ovW = 60, ovH = 16;
   const overflow = p.overflow === false ? null : { x: round1(zoneX1 - 12 - ovW), y: round1(z6 + 8), w: ovW, h: ovH, sill: round1(z6 + 8) };
   if (overflow) frontHoles.push({ ...rect(overflow.x, overflow.y, ovW, ovH, 3), label: 'overflow' });
@@ -140,25 +166,29 @@ export function build(pIn) {
     note: '三个抽屉口，抽屉前面板嵌入后与前面齐平'
   }));
 
+  // ---- Rear wall with the cable notch in its bottom edge
   parts.push(part({
-    id: 'A03', name: '后板', th: t, group: 'body', w: L, h: H, holes: [],
-    fr: frame(X, Yc, [0, 0, 0]), note: '整板无孔'
+    id: 'A03', name: '后板', th: t, group: 'body', w: L, h: H, outline: outlineOf(L, H, cableNotch), notch: cableNotch, holes: [],
+    fr: frame(X, Yc, [0, 0, 0]), note: '下沿左端开走线缺口，电线从这里引到缸后'
   }));
   const endNote = '夹在前板与后板之间';
   parts.push(part({ id: 'A04', name: '左端板', th: t, group: 'body', w: Di, h: H, holes: [], fr: frame(Zc, Yc, [t, 0, t]), note: endNote }));
   parts.push(part({ id: 'A05', name: '右端板', th: t, group: 'body', w: Di, h: H, holes: [], fr: frame(Zc, Yc, [L, 0, t]), note: endNote }));
 
-  // ---- Shelves between the dividers, slotted
-  const shelfSlots = slotRun(zoneW, 12, 24, 8);
-  const shelfHoles = shelfSlots.xs.map((x) => ({ ...rect(x, 10, 12, Di - 20, 1), label: 'slot' }));
+  // ---- Shelves between the dividers, perforated
+  const shelfGrid = holeGrid(zoneW, Di, 10, 15, 8);
   [0, 1].forEach((i) => parts.push(part({
-    id: 'A06', name: '层板', th: t, group: 'body', w: zoneW, h: Di, holes: shelfHoles, layer: i + 1,
+    id: 'A06', name: '层板', th: t, group: 'body', w: zoneW, h: Di, layer: i + 1,
+    holes: shelfGrid.holes.map((h) => ({ ...h, label: 'slot' })),
     fr: frame(X, Zc, [zoneX0, shelfTop[i], t]),
-    note: '长槽漏水，兼作上层抽屉的滑道面'
+    note: '圆孔漏水，兼作上层抽屉的滑道面'
   })));
 
-  parts.push(part({ id: 'A07', name: '左立板', th: t, group: 'body', w: Di, h: hDiv, holes: [], fr: frame(Zc, Yc, [divL1, t, t]), note: '与底板、前板、后板、层板端头粘接' }));
-  parts.push(part({ id: 'A08', name: '右立板', th: t, group: 'body', w: Di, h: hDiv, holes: [], fr: frame(Zc, Yc, [L - t - cw, t, t]), note: '与底板、前板、后板、层板端头粘接' }));
+  // ---- Dividers: tabs under the lid carry both ends of the rain bars
+  const divNote = '上端耳孔承托雨淋管，与底板、前板、后板、层板端头粘接';
+  const tabHoles = (d) => barZ.map((z) => ({ ...circ(r1(z - t), r1(barY - t), d), label: d === holeL ? 'tabL' : 'tabR' }));
+  parts.push(part({ id: 'A07', name: '左立板', th: t, group: 'body', w: Di, h: hDiv, holes: tabHoles(holeL), fr: frame(Zc, Yc, [divL1, t, t]), note: divNote + '；耳孔内穿过弯头承口' }));
+  parts.push(part({ id: 'A08', name: '右立板', th: t, group: 'body', w: Di, h: hDiv, outline: outlineOf(Di, hDiv, drainNotch), notch: drainNotch, holes: tabHoles(holeR), fr: frame(Zc, Yc, [L - t - cw, t, t]), note: divNote + '；下沿开通水缺口，底板的水经此进右水槽' }));
 
   // ---- Lid (inset, flush top) and its four stops
   const lidW = Li - 2 * g, lidD = Di - 2 * g;
@@ -168,14 +198,14 @@ export function build(pIn) {
     fr: frame(X, Zc, [t + g, H, t + g]), loose: true, note: '活动件，不粘接，落在四个限位块上'
   }));
   const stop = 12;
-  [[t, t], [L - t - stop, t], [t, W - t - stop], [L - t - stop, W - t - stop]].forEach(([x, z], i) => parts.push(part({
+  [[t, t], [L - t - stop, t], [t, W - t - stop], [L - t - stop, W - t - stop]].forEach(([x, z]) => parts.push(part({
     id: 'A10', name: '顶盖限位块', th: t, group: 'body', w: stop, h: stop, holes: [],
     fr: frame(X, Zc, [x, z7, z]), tiny: true, note: '顶盖限位块，贴内角粘接'
   })));
 
   // ---- Trays
   const trays = [];
-  const traySlot = slotRun(Wd - 2 * tt, 5, 12, 8);
+  const trayGrid = holeGrid(Wd - 2 * tt, Dd - 2 * tt, 6, 11, 7);
   p.Oh.forEach((o, i) => {
     const yLo = openLo[i];
     const Hd = o - 2 * g;          // front panel and side walls height
@@ -193,16 +223,15 @@ export function build(pIn) {
     const bw = Wd - 2 * tt, bd = Dd - 2 * tt;
     parts.push(T({
       id: 'B02', name: '抽屉底板', th: tt, w: bw, h: bd,
-      holes: traySlot.xs.map((x) => ({ ...rect(x, 8, 5, bd - 16, 2.5), label: 'tslot' })),
+      holes: trayGrid.holes.map((h) => ({ ...h, label: 'tslot' })),
       fr: frame(X, Zc, [fx + tt, y0 + legH + tt, zBack + tt]), loose: true,
-      note: '长槽沥水，嵌在四块侧板之间，底面与侧板主下沿齐平'
+      note: '圆孔沥水，嵌在四块侧板之间，底面与侧板主下沿齐平'
     }));
     // Side walls butt against the back face of the front panel; legs front and back, notch between.
     const sw = Dd - tt;
     const sideNotch = { x: legLen, w: round1(sw - 2 * legLen), h: legH };
-    const sideOutline = outlineOf(sw, Hd, { x: legLen, w: round1(sw - 2 * legLen), h: legH });
     parts.push(T({
-      id: 'B03', name: '抽屉侧板', th: tt, w: sw, h: Hd, outline: sideOutline, notch: sideNotch, holes: [],
+      id: 'B03', name: '抽屉侧板', th: tt, w: sw, h: Hd, outline: outlineOf(sw, Hd, sideNotch), notch: sideNotch, holes: [],
       fr: frame(Zc, Yc, [fx + tt, y0, zBack]), loose: true, mirror: [frame(Zc, Yc, [zoneX1 - g, y0, zBack])],
       note: '下沿两端各留一条支腿，中间为腿口；两件同一张图'
     }));
@@ -216,34 +245,50 @@ export function build(pIn) {
 
   // ---- Plumbing
   const pipeId = pipeOd - 4;
-  const bar = { x0: riser.x, x1: round1(L - t - 8), y: round1(z6 + Rz / 2), z: round1(W / 2), od: pipeOd };
-  const barLen = round1(bar.x1 - bar.x0);
+  const bar = { x0: round1(riser.x + rb), x1: round1(L - t - 8), y: barY, zs: barZ, od: pipeOd };
   const holeD = 3.5;
-  const nHoles = 2 * Math.max(4, Math.round(0.7 * (Math.PI * pipeId * pipeId / 4) / (Math.PI * holeD * holeD / 4) / 2));
+  const perBar = Math.max(3, Math.round(0.7 * (pipeId * pipeId) / (holeD * holeD) / nBars));
+  const nHoles = perBar * nBars;
   const span0 = zoneX0 + 30, span1 = zoneX1 - 30;
-  const perRow = nHoles / 2;
-  const pitch = round1((span1 - span0) / (perRow - 1));
-  const holeXs = [];
-  for (let k = 0; k < perRow; k++) holeXs.push(round1(span0 + k * pitch + pitch / 2));
-  const rain = { holeD, n: nHoles, pitch, firstX: holeXs[0], lastX: holeXs[holeXs.length - 1], span0, span1, xs: holeXs };
+  const pitch = round1((span1 - span0) / perBar);
+  const xs = [];
+  for (let k = 0; k < perBar; k++) xs.push(round1(span0 + (k + 0.5) * pitch));
+  const rain = { holeD, n: nHoles, perBar, pitch, firstX: xs[0], lastX: xs[xs.length - 1], span0, span1, xs };
+
+  const downId = downOd - 4;
+  const down = {
+    x: outlet.x, z: outlet.z, od: downOd, id: downId, nozzleId,
+    yRun: -(tankH - 36),      // axis of the horizontal run, 36 mm above the tank bottom
+    run: 120,                 // length of the horizontal run
+    yElbow: barY
+  };
+  const plumb = {
+    nBars, socketOd, socketDepth, rb,
+    barLen: round1(bar.x1 - bar.x0 + socketDepth),
+    risers: barZ.map((z) => ({ x: riser.x, z, od: pipeOd })),
+    down
+  };
+
   const Q = flow / 3600 * 1e-3;            // m^3/s
   const aPipe = Math.PI * (pipeId * 1e-3) ** 2 / 4;
-  const ratio = nHoles * holeD * holeD / (pipeId * pipeId);          // hole area / pipe bore area
-  const vPipe = Q / aPipe;                  // m/s in the rain bar
+  const ratio = nHoles * holeD * holeD / (nBars * pipeId * pipeId);     // holes per bar over its bore
+  const vPipe = (Q / nBars) / aPipe;        // m/s in one rain bar
   const jetV = Q / (nHoles * Math.PI * (holeD * 1e-3) ** 2 / 4 * 0.62); // m/s out of a hole
-  const headMm = jetV * jetV / (2 * G) * 1000; // water head inside the rain bar
+  const headMm = jetV * jetV / (2 * G) * 1000; // water head inside a rain bar
 
-  // Outlet: level in the right channel at this flow. Below the hole diameter it acts as a weir,
-  // above it as an orifice; solve for the level by bisection.
-  const Do = outletD * 1e-3, Ao = 3 * Math.PI * Do * Do / 4, Lw = 3 * Math.PI * Do;
-  const outQ = (hm) => {
-    const h = hm / 1000;
-    if (h >= Do) return 0.6 * Ao * Math.sqrt(2 * G * h);
-    return (2 / 3) * 0.6 * Math.sqrt(2 * G) * Lw * h ** 1.5;
-  };
-  let lo = 0, hi = 120;
-  for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2; if (outQ(m) < Q) lo = m; else hi = m; }
+  // Level in the right channel at this flow, over the single down pipe inlet. Below the bore
+  // it acts as a weir, above it as an orifice; solve by bisection on the weir curve (the cautious one).
+  const Lw = Math.PI * downId * 1e-3, Ao = Math.PI * (downId * 1e-3) ** 2 / 4;
+  const weirQ = (hm) => (2 / 3) * 0.6 * Math.sqrt(2 * G) * Lw * (hm / 1000) ** 1.5;
+  const orfQ = (hm) => 0.6 * Ao * Math.sqrt(2 * G * hm / 1000);
+  let lo = 0, hi = 200;
+  for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2; if (weirQ(m) < Q && orfQ(m) < Q) lo = m; else hi = m; }
   const outletLevel = round1((lo + hi) / 2);
+
+  // Nozzle at the tank bottom: its head loss must fit between the tank water line and the box floor.
+  const vNoz = Q / (Math.PI * (nozzleId * 1e-3) ** 2 / 4);
+  const nozzleHead = round1(3.5 * vNoz * vNoz / (2 * G) * 1000);
+  const nozzleRoom = round1((tankH - tankWater) - t);
 
   // Film depth on the floor at the far end of the bottom tray: laminar sheet flow toward the
   // outlet, water arriving uniformly over the tray footprint.
@@ -253,11 +298,14 @@ export function build(pIn) {
 
   if (ratio > 0.95) warn.push('雨淋管孔总面积偏大，沿程出水会不均，建议加大管径或减少孔数');
   if (vPipe > 0.6) warn.push(`雨淋管内流速 ${vPipe.toFixed(2)} m/s 偏高，建议用大一档管径`);
-  if (outletLevel > legH - 2) warn.push(`右端水槽水位约 ${outletLevel} mm，接近或超过抽屉底部的排水间隙 ${legH} mm，建议加大出水孔或减小流量`);
+  if (outletLevel > legH - 2) warn.push(`右水槽水位约 ${outletLevel} mm，接近或超过抽屉底部的排水间隙 ${legH} mm，建议加高支腿或加大下水管`);
   if (film > legH - 2) warn.push(`底板远端水膜约 ${film.toFixed(1)} mm，接近排水间隙，建议加高支腿`);
-  if (bar.y - pipeOd / 2 - z6 < 8) warn.push('雨淋管距上层抽屉上沿不足 8 mm，请加高雨淋区');
-  if (z7 - (bar.y + pipeOd / 2) < 8) warn.push('雨淋管距顶盖不足 8 mm，请加高雨淋区');
-  if (cw < socketOd + 3) errors.push('管槽净宽放不下弯头承口');
+  if (barY - socketOd / 2 - z6 < 8) warn.push('弯头承口距上层抽屉上沿不足 8 mm，请加高雨淋区');
+  if (z7 - (barY + socketOd / 2) < 5) warn.push('弯头承口距顶盖不足 5 mm，请加高雨淋区');
+  if (barY + holeL / 2 > z7 - tabClear - 4) warn.push('立板耳孔上沿离耳顶不足 4 mm，请加高雨淋区');
+  if (barY - holeL / 2 < z6 + 4) warn.push('立板耳孔下沿离上层抽屉上沿不足 4 mm，请加高雨淋区');
+  if (nozzleHead > nozzleRoom - 8) warn.push(`喷口水头约 ${nozzleHead} mm，缸水面到箱底只有 ${nozzleRoom} mm，下水管会回灌进箱体，请加大喷口`);
+  if (nBars === 2 && barZ[1] - barZ[0] < 2 * socketOd + 2) warn.push('两条雨淋管间距偏小，弯头可能相碰，建议加宽箱体');
 
   // ---- Volumes and masses
   const trayIn = { w: round1(Wd - 2 * tt), d: round1(Dd - 2 * tt), h: trays[0].inner };
@@ -272,11 +320,16 @@ export function build(pIn) {
 
   const dims = {
     L, W, H: round1(H), t, tt, g, legH, legLen, Rz, cw, Di, Li, zoneX0, zoneX1, zoneW, railW,
-    divL0, divL1, z1, z2, z3, z4, z5, z6, z7, hDiv, openLo, shelfTop, Oh: p.Oh,
-    Wd, Dd, Hd: p.Oh.map((o) => o - 2 * g), trayIn, riserHole, outletD, socketOd,
-    shelfSlots, traySlot, bar, barLen, rain, overflow, riser, outlet, pipeOd, pipeId
+    divL0, divL1, z1, z2, z3, z4, z5, z6, z7, hDiv, tabClear, openLo, shelfTop, Oh: p.Oh,
+    Wd, Dd, Hd: p.Oh.map((o) => o - 2 * g), trayIn, riserHole, outletD: downOd, socketOd, socketDepth, rb,
+    shelfGrid, trayGrid, bar, barLen: round1(bar.x1 - bar.x0), rain, overflow, riser, outlet, plumb, down,
+    holeL, holeR, cableNotch, drainNotch, pipeOd, pipeId, nBars
   };
-  return { p, dims, parts, trays, checks: { flow, vPipe: r1(vPipe), ratio: Math.round(ratio * 100) / 100, headMm: round1(headMm), jetV: round1(jetV), outletLevel, film: round1(film), bedVol, acrylicKg, mediaKg, totalKg: round1(acrylicKg + mediaKg), floodL, ovCap }, errors, warn };
+  return {
+    p, dims, parts, trays,
+    checks: { flow, vPipe: r1(vPipe), ratio: Math.round(ratio * 100) / 100, headMm: round1(headMm), jetV: round1(jetV), outletLevel, film: round1(film), vNoz: r1(vNoz), nozzleHead, nozzleRoom, bedVol, acrylicKg, mediaKg, totalKg: round1(acrylicKg + mediaKg), floodL, ovCap },
+    errors, warn
+  };
 }
 
 // Merge identical parts into line items for the cut list and the drawing set.
@@ -298,7 +351,8 @@ export function uniqueParts(parts) {
 }
 
 // Where a part travels when the assembly explodes (k = 0..1). Shared by the 3D scene
-// and the 2D exploded view, so both read the same drawing.
+// and the 2D exploded view, so both read the same drawing. Out along x for the end
+// walls, toward the room (+z) for the trays and then the front wall, up for the lid.
 export function explodeOffset(q, k) {
   if (!k) return [0, 0, 0];
   const i = q.layer || 0;
