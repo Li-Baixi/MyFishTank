@@ -1,0 +1,23 @@
+[
+ {
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "blueprint",
+  "axes": "mid/geometric-sans/neutral",
+  "nav": "top bar with wordmark, title and two actions, tab row beneath",
+  "footer": "one line about units and regenerating",
+  "signature": "the filter box in 3D with dimension strings on its real edges",
+  "sections": [
+   "model with title block",
+   "assembly sheets",
+   "part drawings",
+   "cut list",
+   "making notes",
+   "print pack"
+  ],
+  "waived": [],
+  "prompt": "acrylic aquarium top filter box: parametric 3D model, engineering drawings, cut list",
+  "date": "2026-12-16",
+  "mode": "build"
+ }
+]

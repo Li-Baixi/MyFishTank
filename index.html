@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>三层抽屉式上滤盒，三维模型与加工图纸</title>
+<meta name="description" content="45 厘米鱼缸的三层抽屉式亚克力上滤盒：可调参数的三维模型、每个零件的工程图和开料清单，可直接交给厂家加工。">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<noscript><p class="noscript">这个工具用浏览器实时生成模型和图纸，需要启用 JavaScript。</p></noscript>
+
+<div class="app">
+  <header class="bar">
+    <a class="mark" href="./" aria-label="MyFishTank 首页">MyFishTank</a>
+    <p class="bar__title">三层抽屉式亚克力上滤盒</p>
+    <div class="bar__actions">
+      <button class="btn" type="button" id="copyLink">复制配置链接</button>
+      <button class="btn btn--primary" type="button" id="printBtn">打印图纸</button>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="图纸分册">
+    <div class="tabs__row" role="tablist">
+      <button class="tab" type="button" role="tab" id="tab-model" aria-controls="panel-model" aria-selected="true">三维模型</button>
+      <button class="tab" type="button" role="tab" id="tab-assembly" aria-controls="panel-assembly" aria-selected="false" tabindex="-1">装配图</button>
+      <button class="tab" type="button" role="tab" id="tab-parts" aria-controls="panel-parts" aria-selected="false" tabindex="-1">零件图</button>
+      <button class="tab" type="button" role="tab" id="tab-cut" aria-controls="panel-cut" aria-selected="false" tabindex="-1">开料清单</button>
+      <button class="tab" type="button" role="tab" id="tab-notes" aria-controls="panel-notes" aria-selected="false" tabindex="-1">加工说明</button>
+    </div>
+  </nav>
+
+  <main class="work" id="main">
+    <section class="panel" id="panel-model" role="tabpanel" aria-labelledby="tab-model">
+      <div class="model">
+        <div class="model__main">
+        <div class="stage">
+          <div class="tools" role="group" aria-label="显示选项">
+            <fieldset class="seg" id="segView"><legend>视角</legend>
+              <input type="radio" name="view" id="v-iso" value="iso" checked><label for="v-iso">等轴测</label>
+              <input type="radio" name="view" id="v-front" value="front"><label for="v-front">正视</label>
+              <input type="radio" name="view" id="v-side" value="side"><label for="v-side">侧视</label>
+              <input type="radio" name="view" id="v-top" value="top"><label for="v-top">俯视</label>
+            </fieldset>
+            <button class="btn" type="button" data-toggle="tank" aria-pressed="true">鱼缸参照</button>
+            <button class="btn" type="button" data-toggle="dims" aria-pressed="true">尺寸线</button>
+            <button class="btn" type="button" data-toggle="labels" aria-pressed="false">零件编号</button>
+            <button class="btn" type="button" data-toggle="flow" aria-pressed="false">水流演示</button>
+            <button class="btn" type="button" id="shot">保存图片</button>
+          </div>
+          <div class="viewport" id="viewport"></div>
+          <div class="sliders">
+            <label class="range"><span>上层抽屉</span><input type="range" min="0" max="100" value="0" step="1" data-open="2"></label>
+            <label class="range"><span>中层抽屉</span><input type="range" min="0" max="100" value="0" step="1" data-open="1"></label>
+            <label class="range"><span>下层抽屉</span><input type="range" min="0" max="100" value="0" step="1" data-open="0"></label>
+            <label class="range"><span>爆炸拆解</span><input type="range" min="0" max="100" value="0" step="1" id="explode"></label>
+            <label class="range"><span>剖切</span><input type="range" min="0" max="100" value="0" step="1" id="clip"></label>
+          </div>
+        </div>
+
+        <div class="results">
+          <section class="result" aria-labelledby="rh">
+        <h2 class="spec__head" id="rh">结果</h2>
+        <dl class="stats" id="stats"></dl>
+      </section>
+      <section class="result" aria-labelledby="ch">
+        <h2 class="spec__head" id="ch">水力校核</h2>
+        <dl class="stats" id="checks"></dl>
+      </section>
+        </div>
+        </div>
+
+        <aside class="spec" aria-label="设计参数">
+          <form class="params" id="params">
+            <h2 class="spec__head">设计参数</h2>
+            <div class="tblock">
+              <p class="cell"><label for="p-L">箱体长度</label><input id="p-L" name="L" type="number" inputmode="numeric" min="300" max="1200" step="1" required><span class="unit">mm</span></p>
+              <p class="cell"><span class="lab" id="l-W">箱体深度</span>
+                <span class="choice" role="radiogroup" aria-labelledby="l-W"><input type="radio" name="W" id="w-150" value="150"><label for="w-150">15 cm</label><input type="radio" name="W" id="w-180" value="180" checked><label for="w-180">18 cm</label><input type="radio" name="W" id="w-200" value="200"><label for="w-200">20 cm</label></span></p>
+              <p class="cell"><span class="lab" id="l-t">箱体板厚</span>
+                <span class="choice" role="radiogroup" aria-labelledby="l-t"><input type="radio" name="t" id="t-5" value="5" checked><label for="t-5">5 mm</label><input type="radio" name="t" id="t-8" value="8"><label for="t-8">8 mm</label></span></p>
+              <p class="cell"><span class="lab" id="l-tt">抽屉板厚</span>
+                <span class="choice" role="radiogroup" aria-labelledby="l-tt"><input type="radio" name="tt" id="tt-3" value="3"><label for="tt-3">3 mm</label><input type="radio" name="tt" id="tt-4" value="4" checked><label for="tt-4">4 mm</label><input type="radio" name="tt" id="tt-5" value="5"><label for="tt-5">5 mm</label></span></p>
+              <p class="cell"><label for="p-oh0">下层开口高</label><input id="p-oh0" name="oh0" type="number" inputmode="numeric" min="30" max="140" step="1" required><span class="unit">mm</span></p>
+              <p class="cell"><label for="p-oh1">中层开口高</label><input id="p-oh1" name="oh1" type="number" inputmode="numeric" min="30" max="140" step="1" required><span class="unit">mm</span></p>
+              <p class="cell"><label for="p-oh2">上层开口高</label><input id="p-oh2" name="oh2" type="number" inputmode="numeric" min="30" max="140" step="1" required><span class="unit">mm</span></p>
+              <p class="cell"><label for="p-Rz">雨淋区净高</label><input id="p-Rz" name="Rz" type="number" inputmode="numeric" min="36" max="120" step="1" required><span class="unit">mm</span></p>
+              <p class="cell"><label for="p-legH">抽屉支腿高</label><input id="p-legH" name="legH" type="number" inputmode="numeric" min="4" max="20" step="1" required><span class="unit">mm</span></p>
+              <p class="cell"><label for="p-mediaDepth">滤床深度</label><input id="p-mediaDepth" name="mediaDepth" type="number" inputmode="numeric" min="10" max="120" step="5" required><span class="unit">mm</span></p>
+              <p class="cell"><span class="lab" id="l-od">雨淋管外径</span>
+                <span class="choice" role="radiogroup" aria-labelledby="l-od"><input type="radio" name="pipeOd" id="od-20" value="20"><label for="od-20">20 mm</label><input type="radio" name="pipeOd" id="od-25" value="25" checked><label for="od-25">25 mm</label><input type="radio" name="pipeOd" id="od-32" value="32"><label for="od-32">32 mm</label></span></p>
+              <p class="cell"><label for="p-flow">水泵流量</label><input id="p-flow" name="flow" type="number" inputmode="numeric" min="100" max="3000" step="50" required><span class="unit">L/h</span></p>
+              <p class="cell"><span class="lab" id="l-color">亚克力</span>
+                <span class="choice" role="radiogroup" aria-labelledby="l-color"><input type="radio" name="color" id="c-clear" value="clear" checked><label for="c-clear">透明</label><input type="radio" name="color" id="c-white" value="white"><label for="c-white">瓷白</label><input type="radio" name="color" id="c-black" value="black"><label for="c-black">黑色</label></span></p>
+            </div>
+            <div class="params__foot">
+              <button class="btn" type="button" id="reset">恢复默认</button>
+            </div>
+            <p class="status" id="status" role="status" aria-live="polite"></p>
+          </form>
+
+        </aside>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-assembly" role="tabpanel" aria-labelledby="tab-assembly" hidden>
+      <h2 class="panel__head">装配图</h2>
+      <p class="panel__lede">六个视图都由当前参数生成。剖面是真实剖切：画出的每一块都是板材被切到的位置。</p>
+      <div class="sheets" id="sheets"></div>
+    </section>
+
+    <section class="panel" id="panel-parts" role="tabpanel" aria-labelledby="tab-parts" hidden>
+      <h2 class="panel__head">零件图</h2>
+      <p class="panel__lede">每张图是板材展开后的实际形状，尺寸从左下角基准边量起，单位 mm。DXF 可直接用于激光切割或 CNC。</p>
+      <div class="parts">
+        <div class="parts__list" id="partList"></div>
+        <div class="parts__view" id="partView"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-cut" role="tabpanel" aria-labelledby="tab-cut" hidden>
+      <h2 class="panel__head">开料清单</h2>
+      <p class="panel__lede">按板厚分组。同一厚度的零件用同一批板材开料。</p>
+      <div id="cutList"></div>
+    </section>
+
+    <section class="panel" id="panel-notes" role="tabpanel" aria-labelledby="tab-notes" hidden>
+      <h2 class="panel__head">加工说明</h2>
+      <p class="panel__lede">连同图纸一起发给厂家。最后一节是需要你先确认的几件事。</p>
+      <div class="notes" id="notes"></div>
+    </section>
+  </main>
+
+  <footer class="foot"><p>尺寸单位 mm。图纸与清单由参数实时生成，改参数后请重新打印。</p></footer>
+</div>
+
+<div class="printpack" id="print" aria-hidden="true"></div>
+</body>
+</html>
