@@ -28,6 +28,7 @@
       <button class="tab" type="button" role="tab" id="tab-assembly" aria-controls="panel-assembly" aria-selected="false" tabindex="-1">装配图</button>
       <button class="tab" type="button" role="tab" id="tab-parts" aria-controls="panel-parts" aria-selected="false" tabindex="-1">零件图</button>
       <button class="tab" type="button" role="tab" id="tab-cut" aria-controls="panel-cut" aria-selected="false" tabindex="-1">开料清单</button>
+      <button class="tab" type="button" role="tab" id="tab-plumb" aria-controls="panel-plumb" aria-selected="false" tabindex="-1">管件采购</button>
       <button class="tab" type="button" role="tab" id="tab-notes" aria-controls="panel-notes" aria-selected="false" tabindex="-1">加工说明</button>
     </div>
   </nav>
@@ -50,9 +51,10 @@
             <button class="btn" type="button" data-toggle="labels" aria-pressed="false">零件编号</button>
             <button class="btn" type="button" data-toggle="flow" aria-pressed="false">水流演示</button>
             <button class="btn" type="button" data-toggle="skimmer" aria-pressed="true">除油膜分支</button>
+            <button class="btn" type="button" data-toggle="plumb" aria-pressed="false">管件</button>
             <button class="btn" type="button" id="shot">保存图片</button>
           </div>
-          <div class="viewport" id="viewport"></div>
+          <div class="viewport" id="viewport" data-plumb="off"><ol class="plumb-legend" id="plumbLegend" aria-hidden="true"></ol></div>
           <div class="sliders">
             <label class="range"><span>上层抽屉</span><input type="range" min="0" max="100" value="0" step="1" data-open="2"></label>
             <label class="range"><span>中层抽屉</span><input type="range" min="0" max="100" value="0" step="1" data-open="1"></label>
@@ -135,6 +137,13 @@
       <h2 class="panel__head">开料清单</h2>
       <p class="panel__lede">按板厚分组。同一厚度的零件用同一批板材开料。</p>
       <div id="cutList"></div>
+    </section>
+
+    <section class="panel" id="panel-plumb" role="tabpanel" aria-labelledby="tab-plumb" hidden>
+      <h2 class="panel__head">管件采购</h2>
+      <p class="panel__lede">照着这张单子买管子和连接头。三维视图里点“管件”，箱体会变淡，每个管件旁边亮出这里的编号。</p>
+      <div class="sheets" id="plumbSheets"></div>
+      <section class="ledger" aria-labelledby="plh"><h3 id="plh">采购清单</h3><div id="plumbTable"></div></section>
     </section>
 
     <section class="panel" id="panel-notes" role="tabpanel" aria-labelledby="tab-notes" hidden>

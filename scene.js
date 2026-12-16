@@ -2,7 +2,7 @@
 // holes, edges drawn as line work, so the 3D view and the 2D drawings cannot disagree.
 import * as THREE from './vendor/three.module.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { explodeOffset } from './model.js';
+import { explodeOffset, pid } from './model.js';
 
 const reduced = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
@@ -65,10 +65,10 @@ export function createScene(container) {
   const labelLayer = document.createElement('div'); labelLayer.className = 'labels'; labelLayer.setAttribute('aria-hidden', 'true');
   container.appendChild(dimLayer); container.appendChild(labelLayer);
 
-  const S = { D: null, color: 'clear', xray: false, tank: true, labels: false, dims: true, flow: false, skimmer: true, explode: 0, open: [0, 0, 0], clip: 1, view: 'iso' };
+  const S = { D: null, color: 'clear', xray: false, tank: true, labels: false, dims: true, flow: false, skimmer: true, plumb: false, explode: 0, open: [0, 0, 0], clip: 1, view: 'iso' };
   const plane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e6);
   const mats = {};
-  let meshes = [], tankGroup = null, plumbing = null, skimmer = null, drops = null, labels = [], running = false, raf = 0, last = 0;
+  let meshes = [], pmeshes = [], tankGroup = null, plumbing = null, skimmer = null, drops = null, labels = [], flabels = [], running = false, raf = 0, last = 0;
   let camAnim = null;
 
   function makeMaterials() {
@@ -88,6 +88,17 @@ export function createScene(container) {
     mats.pipe = new THREE.MeshStandardMaterial({ color: ink, transparent: true, opacity: 0.5, roughness: 0.4, metalness: 0, clippingPlanes: [plane], depthWrite: false });
     mats.pipeEdge = new THREE.LineBasicMaterial({ color: ink, transparent: true, opacity: 0.9, clippingPlanes: [plane] });
     mats.drop = new THREE.MeshBasicMaterial({ color: ink, transparent: true, opacity: 0.95 });
+    // fittings (elbows, caps, pump, valves) sit a step back from the pipes so the two read apart
+    const mid = ink.clone().lerp(dark, 0.5);
+    mats.fit = new THREE.MeshStandardMaterial({ color: mid, transparent: true, opacity: 0.9, roughness: 0.45, metalness: 0, clippingPlanes: [plane], depthWrite: false });
+    mats.fitEdge = new THREE.LineBasicMaterial({ color: ink, transparent: true, opacity: 0.9, clippingPlanes: [plane] });
+    // the fittings view: box and tank as ghosts, pipes solid, chamber half visible
+    const common = { transparent: true, roughness: 0.35, metalness: 0, clippingPlanes: [plane] };
+    mats.ghost = new THREE.MeshPhysicalMaterial({ ...common, color: ink, opacity: 0.03, side: THREE.FrontSide, depthWrite: false });
+    mats.edgeGhost = new THREE.LineBasicMaterial({ color: ink, transparent: true, opacity: 0.16, clippingPlanes: [plane] });
+    mats.chamber = new THREE.MeshPhysicalMaterial({ ...common, color: ink, opacity: 0.3, side: THREE.FrontSide, depthWrite: false });
+    mats.pipeHi = new THREE.MeshStandardMaterial({ color: ink, opacity: 1, roughness: 0.4, metalness: 0, clippingPlanes: [plane] });
+    mats.fitHi = new THREE.MeshStandardMaterial({ color: mid, opacity: 1, roughness: 0.5, metalness: 0, clippingPlanes: [plane] });
     S.bg = cssColor('--color-paper');
   }
 
@@ -130,54 +141,60 @@ export function createScene(container) {
     tankGroup.add(glass, water);
     scene.add(tankGroup);
 
-    // plumbing: risers with elbows, rain bars with their holes and end caps, the down pipe with its
-    // bottom run and nozzle, the pump with its outlet manifold, and the surface skimmer branch
+    // plumbing: pump, riser, rain bars with their holes and caps, the down pipe with its elbow,
+    // bottom run and nozzle, and the surface skimmer branch. Every mesh carries the key of its
+    // fitting and whether it is a pipe or a fitting, so the fittings view can light it and label it.
     plumbing = new THREE.Group();
-    const od = d.pipeOd, r = od / 2, rb = d.rb, dn = d.down;
+    pmeshes = [];
+    const od = d.pipeOd, r = od / 2, rb = d.rb, dn = d.down, pp = d.plumb.pump, sk = d.plumb.sk;
+    const pumpTop = pp.yTop;
     const cyl = (len, rad) => new THREE.CylinderGeometry(rad, rad, len, 24, 1, false);
-    const add = (geo, x, y, z, rx = 0, ry = 0, rz = 0, mat = mats.pipe) => {
-      const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
-      m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), mats.pipeEdge)); plumbing.add(m); return m;
+    const tagged = (m, e, key, kind) => { m.userData.kind = kind; m.userData.key = key; m.add(e); pmeshes.push({ m, e, key, kind }); return m; };
+    const add = (geo, x, y, z, key, kind, rx = 0, ry = 0, rz = 0, parent = plumbing) => {
+      const m = new THREE.Mesh(geo, kind === 'fit' ? mats.fit : mats.pipe);
+      m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
+      tagged(m, new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), kind === 'fit' ? mats.fitEdge : mats.pipeEdge), key, kind);
+      parent.add(m); return m;
     };
-    // pump, the single riser up into the chamber (or, with one bar, its elbow), the bars, their holes, the caps
-    const pumpTop = -T.tankH + 70, manY = pumpTop;
+    const bend = (rad, tube, x, y, z, rz, key) => {
+      const g = new THREE.TorusGeometry(rad, tube, 12, 20, Math.PI / 2), m = new THREE.Mesh(g, mats.fit);
+      m.position.set(x, y, z); m.rotation.z = rz;
+      tagged(m, new THREE.LineSegments(new THREE.EdgesGeometry(g, 20), mats.fitEdge), key, 'fit');
+      plumbing.add(m); return m;
+    };
     const holeGeo = new THREE.CylinderGeometry(1.7, 1.7, 3, 10);
-    add(new THREE.BoxGeometry(110, 64, 64), d.riser.x + 20, pumpTop - 32, d.riser.z);
+    add(new THREE.BoxGeometry(110, 64, 64), pp.x, pumpTop - 32, pp.z, 'pump', 'fit');
     const riserTop = d.chamber ? d.chamber.y0 : d.bar.y - d.rb;
-    add(cyl(riserTop - manY, r), d.riser.x, (riserTop + manY) / 2, d.riser.z);
+    add(cyl(riserTop - pumpTop, r), d.riser.x, (riserTop + pumpTop) / 2, d.riser.z, 'riser', 'pipe');
     d.bar.zs.forEach((z) => {
-      if (!d.chamber) {
-        const elbow = new THREE.Mesh(new THREE.TorusGeometry(rb, r, 12, 20, Math.PI / 2), mats.pipe);
-        elbow.position.set(d.riser.x + rb, d.bar.y - rb, d.riser.z); elbow.rotation.z = Math.PI / 2;
-        elbow.add(new THREE.LineSegments(new THREE.EdgesGeometry(elbow.geometry, 20), mats.pipeEdge)); plumbing.add(elbow);
-      }
-      add(cyl(d.bar.x1 - d.bar.x0, r), (d.bar.x0 + d.bar.x1) / 2, d.bar.y, z, 0, 0, Math.PI / 2);
+      if (!d.chamber) bend(rb, r, d.riser.x + rb, d.bar.y - d.rb, d.riser.z, Math.PI / 2, 'elbowUp');
+      add(cyl(d.bar.x1 - d.bar.x0, r), (d.bar.x0 + d.bar.x1) / 2, d.bar.y, z, 'bar', 'pipe', 0, 0, Math.PI / 2);
       d.rain.xs.forEach((x) => {
         const m = new THREE.Mesh(holeGeo, mats.edge2 || (mats.edge2 = new THREE.MeshBasicMaterial({ color: S.bg })));
-        m.position.set(x, d.bar.y - r + 1, z); plumbing.add(m);
+        m.position.set(x, d.bar.y - r + 1, z); m.userData.hole = true; plumbing.add(m);
       });
-      add(cyl(8, r + 1.5), d.bar.x1 - 4, d.bar.y, z, 0, 0, Math.PI / 2);
+      add(cyl(8, r + 1.5), d.bar.x1 - 4, d.bar.y, z, 'cap', 'fit', 0, 0, Math.PI / 2);
     });
     // down pipe: through the floor, down to near the tank bottom, elbow, run toward the pump, nozzle
-    add(cyl(2 - (dn.yRun + rb), dn.od / 2), dn.x, (2 + dn.yRun + rb) / 2, dn.z);
-    const low = new THREE.Mesh(new THREE.TorusGeometry(rb, dn.od / 2, 12, 20, Math.PI / 2), mats.pipe);
-    low.position.set(dn.x - rb, dn.yRun + rb, dn.z); low.rotation.z = -Math.PI / 2;
-    low.add(new THREE.LineSegments(new THREE.EdgesGeometry(low.geometry, 20), mats.pipeEdge)); plumbing.add(low);
-    add(cyl(dn.run, dn.od / 2), dn.x - rb - dn.run / 2, dn.yRun, dn.z, 0, 0, Math.PI / 2);
-    add(cyl(12, dn.nozzleId / 2 + 1.5), dn.x - rb - dn.run - 6, dn.yRun, dn.z, 0, 0, Math.PI / 2);
-    // surface skimmer branch on the pump intake: tee, valve and strainer on the bottom intake,
-    // telescopic pipe up to the water line, float head
+    add(cyl(d.t - (dn.yRun + rb), dn.od / 2), dn.x, (d.t + dn.yRun + rb) / 2, dn.z, 'down', 'pipe');   // top flush with the floor
+    bend(rb, dn.od / 2, dn.x - rb, dn.yRun + rb, dn.z, -Math.PI / 2, 'elbowDown');
+    add(cyl(dn.run, dn.od / 2), dn.x - rb - dn.run / 2, dn.yRun, dn.z, 'run', 'pipe', 0, 0, Math.PI / 2);
+    add(cyl(12, dn.nozzleId / 2 + 1.5), dn.x - rb - dn.run - 6, dn.yRun, dn.z, 'nozzle', 'fit', 0, 0, Math.PI / 2);
+    // two overflow stubs stand in the floor of the right channel, in front of and behind the down pipe
+    d.stands.forEach((z) => add(cyl(d.t + d.standH, dn.od / 2), dn.x, (d.t + d.standH) / 2, z, 'stand', 'pipe'));   // from the underside of the floor to the rim
+    // surface skimmer branch on the pump intake: stub, tee, bottom intake with valve and strainer,
+    // pipe up to the water line, float head
     skimmer = new THREE.Group();
-    const sx = d.riser.x + 20, sy = pumpTop - 32, sz = d.outlet.z + 96, surf = -(T.tankH - T.tankWater), skr = 8;
-    const addS = (geo, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = add(geo, x, y, z, rx, ry, rz); plumbing.remove(m); skimmer.add(m); return m; };
-    addS(cyl(64, skr), sx, sy, d.outlet.z + 32 + 32, Math.PI / 2);
-    addS(new THREE.SphereGeometry(skr, 14, 10), sx, sy, sz);
-    addS(cyl(surf + 6 - sy, skr), sx, (surf + 6 + sy) / 2, sz);
-    addS(cyl(14, 34), sx, surf + 4, sz);
-    addS(cyl(56, skr), sx + 28 + skr, sy, sz, 0, 0, Math.PI / 2);
-    addS(new THREE.BoxGeometry(22, 22, 26), sx + 44, sy, sz);
-    addS(new THREE.SphereGeometry(16, 14, 10), sx + 56 + skr * 2 + 14, sy, sz);
+    const skr = 8;
+    add(cyl(64, skr), sk.x, sk.y, sk.z - 32, 'skTee', 'pipe', Math.PI / 2, 0, 0, skimmer);
+    add(new THREE.SphereGeometry(skr, 14, 10), sk.x, sk.y, sk.z, 'skTee', 'fit', 0, 0, 0, skimmer);
+    add(cyl(sk.surface + 6 - sk.y, skr), sk.x, (sk.surface + 6 + sk.y) / 2, sk.z, 'skPipe', 'pipe', 0, 0, 0, skimmer);
+    add(cyl(14, 34), sk.x, sk.surface + 4, sk.z, 'skHead', 'fit', 0, 0, 0, skimmer);
+    add(cyl(56, skr), sk.x + 28 + skr, sk.y, sk.z, 'skPipe', 'pipe', 0, 0, Math.PI / 2, skimmer);
+    add(new THREE.BoxGeometry(22, 22, 26), sk.x + 44, sk.y, sk.z, 'skValve', 'fit', 0, 0, 0, skimmer);
+    add(new THREE.SphereGeometry(16, 14, 10), sk.x + 56 + skr * 2 + 14, sk.y, sk.z, 'skStrainer', 'fit', 0, 0, 0, skimmer);
     plumbing.add(skimmer);
+    scene.add(plumbing);
 
     // droplets for the flow demo
     const N = 110, dg = new THREE.SphereGeometry(2.6, 8, 6);
@@ -186,16 +203,24 @@ export function createScene(container) {
     drops.visible = false;
     scene.add(drops);
 
-    // labels, one per part id
+    // labels, one per part id and one per bought-in fitting
     labelLayer.innerHTML = '';
-    labels = [];
+    labels = []; flabels = [];
     const seen = new Set();
     D.parts.forEach((q) => {
       if (seen.has(q.id) || q.tiny) return; seen.add(q.id);
-      const el = document.createElement('span'); el.className = 'lbl'; el.textContent = q.id;
+      const el = document.createElement('span'); el.className = 'lbl'; el.textContent = pid(q.id);
       labelLayer.appendChild(el);
       labels.push({ el, q });
     });
+    (d.plumb.fittings || []).filter((f) => f.at).forEach((f) => {
+      const el = document.createElement('span'); el.className = 'lbl plbl' + (f.opt ? ' plbl--opt' : ''); el.textContent = f.n;
+      labelLayer.appendChild(el);
+      flabels.push({ el, f });
+    });
+    // the tank remembers its own materials for the fittings view
+    // give the tank meshes their normal materials
+    tankGroup.traverse((o) => { if (o.isMesh && !o.userData.normal) o.userData.normal = o.material; });
     setView(S.view, true);
   }
 
@@ -240,7 +265,7 @@ export function createScene(container) {
     const D = S.D;
     if (!D) return;
     const d = D.dims;
-    const ok = S.dims && S.explode < 0.02;
+    const ok = S.dims && S.explode < 0.02 && !S.plumb;   // the fittings legend sits where the height string is
     dimLayer.setAttribute('viewBox', `0 0 ${w} ${h}`);
     if (!ok) { if (dimLayer.childElementCount) dimLayer.innerHTML = ''; return; }
     const L = d.L, W = d.W, H = d.H;
@@ -268,6 +293,22 @@ export function createScene(container) {
     if (dimLayer.dataset.sig !== next) { dimLayer.innerHTML = next; dimLayer.dataset.sig = next; }
   }
 
+  // Fittings view: the box steps back to a ghost and the plumbing comes forward with its numbers.
+  function applyMode() {
+    const on = S.plumb;
+    meshes.forEach(({ mesh, edge, q }) => {
+      const chamber = q.sub === 'chamber', soft = mesh.userData.perforated;
+      mesh.material = on ? (chamber ? mats.chamber : mats.ghost) : (soft ? mats.faceSoft : mats.face);
+      edge.material = on ? (chamber ? mats.edge : mats.edgeGhost) : (soft ? mats.edgeSoft : mats.edge);
+    });
+    pmeshes.forEach(({ m, e, kind }) => {
+      const fit = kind === 'fit';
+      m.material = on ? (fit ? mats.fitHi : mats.pipeHi) : (fit ? mats.fit : mats.pipe);
+      e.material = on ? (fit ? mats.fitEdge : mats.edge) : (fit ? mats.fitEdge : mats.pipeEdge);
+    });
+    if (tankGroup) tankGroup.traverse((o) => { if (o.userData.normal) o.material = on ? mats.ghost : o.userData.normal; });
+  }
+
   function placeLabels(w, h) {
     const on = S.labels;
     labels.forEach((l) => {
@@ -280,6 +321,14 @@ export function createScene(container) {
       const vis = s[2] < 1 && s[0] > 0 && s[0] < w && s[1] > 0 && s[1] < h;
       l.el.style.display = vis ? '' : 'none';
       l.el.style.transform = `translate(${Math.round(s[0])}px, ${Math.round(s[1])}px)`;
+    });
+    flabels.forEach(({ el, f }) => {
+      const vis = S.plumb && (!f.opt || S.skimmer);
+      if (!vis) { el.style.display = 'none'; return; }
+      const s = project(f.at, w, h);
+      const on = s[2] < 1 && s[0] > 0 && s[0] < w && s[1] > 0 && s[1] < h;
+      el.style.display = on ? '' : 'none';
+      el.style.transform = `translate(${Math.round(s[0])}px, ${Math.round(s[1])}px)`;
     });
   }
 
@@ -308,6 +357,8 @@ export function createScene(container) {
   };
   function setView(name, instant) {
     S.view = name;
+    const radio = document.querySelector('input[name="view"][value="' + name + '"]');
+    if (radio) radio.checked = true;
     const d = S.D.dims, [pos, tgt] = (VIEWS[name] || VIEWS.iso)(d);
     // a narrow window sees less sideways: step back so the whole box stays in frame
     const aspect = container.clientWidth / Math.max(1, container.clientHeight), back = aspect < 1.3 ? 1.3 / aspect : 1;
@@ -367,7 +418,9 @@ export function createScene(container) {
       }
       S[k] = v;
       if (k === 'open') S.open = v.slice();
-      if (k === 'color' || k === 'xray') { makeMaterials(); meshes.forEach(({ mesh, edge }) => { mesh.material = mesh.userData.perforated ? mats.faceSoft : mats.face; edge.material = mesh.userData.perforated ? mats.edgeSoft : mats.edge; }); }
+      if (k === 'color' || k === 'xray') makeMaterials();
+      applyMode();
+      if (k === 'plumb') { if (v) { S.viewBefore = S.view; setView('tank'); } else if (S.viewBefore) setView(S.viewBefore); }
       applyState();
       requestRender();
     },

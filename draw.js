@@ -10,10 +10,9 @@ const textW = (s, ts = 12) => [...String(s)].reduce((w, ch) => w + (ch.charCodeA
 const uniqSorted = (arr) => [...new Set(arr.map((v) => r(v)))].sort((a, b) => a - b);
 
 export const FEATURE_NAME = {
-  overflow: '应急溢流口', slot: '漏水孔', tslot: '沥水孔', lidgrip: '抠手孔', grip: '抠手槽',
+  slot: '漏水孔', tslot: '沥水孔', lidgrip: '抠手孔', grip: '抠手槽', tovflow: '溢流孔（抽屉堵水时用）', rdrain: '抠手位排水孔',
   riser: '立管孔', outlet: '下水管孔', tabL: '耳孔（穿弯头）', tabR: '耳孔（托雨淋管）',
-  fdrain: '边条漏水孔', vent: '透气孔', cbar: '雨淋管孔', criser: '立管孔',
-  fdrain: '边条漏水孔', vent: '透气孔', cbar: '雨淋管孔', criser: '立管孔'
+  fdrain: '边条漏水孔', vent: '透气孔', cbar: '雨淋管孔', criser: '立管孔', stand: '溢流孔（插溢流短管）'
 };
 export function featureName(h) {
   if (!h.label) return h.k === 'c' ? '圆孔' : '矩形孔';
@@ -38,7 +37,7 @@ export const SHEET_CSS = `
 .drawing .flow { stroke: var(--d-flow); stroke-width: 2; fill: none; marker-end: url(#arw); }
 .drawing .flowline { stroke: var(--d-flow); stroke-width: 1.6; fill: none; stroke-dasharray: 2 5; }
 .drawing .bal { fill: var(--d-paper); stroke: var(--d-ink); stroke-width: 1.2; }
-.drawing .face { stroke: var(--d-ink); stroke-width: 1; stroke-linejoin: round; }
+.drawing .face { stroke: var(--d-ink); stroke-width: 1; stroke-linejoin: round; fill-rule: evenodd; }
 .drawing .arwh { fill: var(--d-flow); stroke: none; }
 `;
 
@@ -97,10 +96,13 @@ export function partDrawing(q, opt = {}) {
   const rects = q.holes.filter((h) => h.k === 'r'), circs = q.holes.filter((h) => h.k === 'c');
   const rectG = Object.values(groupBy(rects, (h) => `${h.w}|${h.h}`));
   const slotG = rectG.filter((g) => g.length >= 4), singles = rectG.filter((g) => g.length < 4).flat();
-  const circG = Object.values(groupBy(circs, (h) => h.d)).sort((a, b) => b[0].x - a[0].x);
+  // circles of one size and one job: a drain row and a hole grid of the same diameter are two groups
+  const circG = Object.values(groupBy(circs, (h) => `${h.d}|${h.label || ''}`)).sort((a, b) => b[0].x - a[0].x);
   // circles. A staggered grid gets its pitches and one label. Anything else is sorted into runs
   // (a row: same y; a column: same x), by the orientation that covers the most holes with the fewest
   // runs. Each run is dimensioned from the datum to its first hole, then count x pitch. Other holes get both coordinates.
+  // a row of equal spaces the way a drawing states it: spaces x pitch = span (one space less than holes)
+  const pat = (n, pitch) => (n > 1 ? `${n} × ${fmt(r(pitch))} = ${fmt(r(n * pitch))}` : fmt(r(n * pitch)));
   const runsOf = (list) => {
     const groupBy = (key) => { const m = new Map(); list.forEach((h) => { const k = key(h); if (!m.has(k)) m.set(k, []); m.get(k).push(h); }); return [...m.values()]; };
     const rows = groupBy((h) => h.y).filter((g) => g.length > 1), cols = groupBy((h) => h.x).filter((g) => g.length > 1);
@@ -120,7 +122,7 @@ export function partDrawing(q, opt = {}) {
 
   const s = Math.min((opt.maxW || 660) / q.w, (opt.maxH || 400) / q.h, 5);
   const vw = q.w * s, vh = q.h * s;
-  const padT = 30 + 30 * nTop, padR = 38 + 32 * Math.max(nRight, 1) + 110;
+  const padT = 40 + 30 * nTop + 20 * circG.length, padR = 38 + 32 * Math.max(nRight, 1) + 110;
   const padB = 34 + 32 * (nBottom + extraB) + 12, padL = 38 + 32 * (nLeft + extraL) + 46;
   const sh = new Sheet(Math.ceil(vw + padL + padR), Math.ceil(vh + padT + padB));
   sh.s = s;
@@ -159,7 +161,7 @@ export function partDrawing(q, opt = {}) {
     const yD = yB + 34 + 32 * (circG.length + gi + 1), xD = xR + 38 + 32 * (yLv + 1 + gi);
     sh.chainH([0, h0.x].map(X), yD, yB);
     if (xs.length > 1) {
-      sh.dimH(X(h0.x), X(last), yD, `${xs.length} × ${fmt(r((last - h0.x) / (xs.length - 1)))}`, yB);
+      sh.dimH(X(h0.x), X(last), yD, pat(xs.length - 1, (last - h0.x) / (xs.length - 1)), yB);
       sh.dimH(X(last + h0.w), xR, yD, fmt(r(q.w - last - h0.w)), yB);
     } else sh.dimH(X(h0.x), X(h0.x + h0.w), yD, fmt(h0.w), yB);
     sh.chainV([0, h0.y, h0.y + h0.h].map(Y), xD, xR);
@@ -181,15 +183,15 @@ export function partDrawing(q, opt = {}) {
     if (!rr || rr.grid) { sh.chainH([0, h0.x].map(X), yD, yB); sh.chainV([0, h0.y].map(Y), xD, xL); }
     if (rr && rr.grid) {
       const pitch = r(2 * (xs[1] - xs[0])), rowPitch = r(ys[1] - ys[0]);
-      sh.dimH(X(h0.x), X(h0.x + (cols - 1) * pitch), yD, cols + ' × ' + fmt(pitch), yB);
-      sh.dimV(xD, Y(h0.y), Y(h0.y + (ys.length - 1) * rowPitch), ys.length + ' × ' + fmt(rowPitch), xL);
+      sh.dimH(X(h0.x), X(h0.x + (cols - 1) * pitch), yD, pat(cols - 1, pitch), yB);
+      sh.dimV(xD, Y(h0.y), Y(h0.y + (ys.length - 1) * rowPitch), pat(ys.length - 1, rowPitch), xL);
       const last = list[list.length - 1];
-      sh.leader(X(last.x), Y(last.y), xR + 46, yT - 16, t + '，交错排列');
+      sh.leader(X(last.x), Y(last.y), xR + 46, yT - 14 - 18 * ci, t + '，交错排列');
     } else if (rr) {
       // a run's position from the datum, then its length as count x pitch, each run on its own levels
       rr.runs.forEach((g) => {
         const c = uniqSorted(g.map((h) => (rr.useCols ? h.y : h.x))), fixed = rr.useCols ? g[0].x : g[0].y;
-        const lbl = g.length + ' × ' + fmt(r((c[c.length - 1] - c[0]) / (g.length - 1)));
+        const lbl = pat(g.length - 1, (c[c.length - 1] - c[0]) / (g.length - 1));
         const y2 = yB + 34 + 32 * (ci + 1 + bx++), x2 = xL - 38 - 32 * (ci + 1 + by++);
         if (rr.useCols) { sh.chainH([0, fixed].map(X), y2, yB); sh.chainV([0, c[0]].map(Y), x2, xL); sh.dimV(x2, Y(c[0]), Y(c[c.length - 1]), lbl, xL); }
         else { sh.chainH([0, c[0]].map(X), y2, yB); sh.dimH(X(c[0]), X(c[c.length - 1]), y2, lbl, yB); sh.chainV([0, fixed].map(Y), x2, xL); }
@@ -198,8 +200,14 @@ export function partDrawing(q, opt = {}) {
         const y2 = yB + 34 + 32 * (ci + 1 + bx++), x2 = xL - 38 - 32 * (ci + 1 + by++);
         sh.chainH([0, h.x].map(X), y2, yB); sh.chainV([0, h.y].map(Y), x2, xL);
       });
-      const right = X(h0.x) + rad + textW(t, sh.ts) + 10 < xR + 150;
-      sh.text(X(h0.x) + (right ? rad + 8 : -rad - 8), Y(h0.y) + 4, t, 'lb', right ? 'start' : 'end');
+      // the callout: under the first hole when the run leaves room for it inside the sheet,
+      // beside a vertical run, else on a leader into the top margin (one row per group)
+      const h1 = rr.runs.length ? rr.runs[0][0] : rr.singles[0];
+      if (rr.runs.length && !rr.useCols && Y(h1.y) + rad + 22 < yB - 2) sh.text(X(h1.x) - rad, Y(h1.y) + rad + 22, t, 'lb', 'start');
+      else if (rr.runs.length && rr.useCols && X(h1.x) + rad + textW(t, sh.ts) + 12 < xR) sh.text(X(h1.x) + rad + 10, Y(h1.y) + 4, t, 'lb', 'start');
+      // or on the left of a column that runs close to the right edge of the sheet
+      else if (rr.runs.length && rr.useCols && X(h1.x) - rad - textW(t, sh.ts) - 12 > xL) { const g = rr.runs[0]; sh.text(X(h1.x) - rad - 10, Y(g.reduce((v, h) => v + h.y, 0) / g.length) + 4, t, 'lb', 'end'); }
+      else sh.leader(X(h1.x) + rad * 0.7, Y(h1.y) - rad * 0.7, xR + 44, yT - 34 - ci * 18, t);
     } else if (rad >= 14) sh.text(X(h0.x), Y(h0.y) + 4, 'Ø' + fmt(h0.d), 'lb');
     else sh.leader(X(h0.x) + rad * 0.7, Y(h0.y) - rad * 0.7, X(h0.x) + rad + 14, Y(h0.y) - rad - 12, 'Ø' + fmt(h0.d));
   });
