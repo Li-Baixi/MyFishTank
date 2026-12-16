@@ -69,7 +69,7 @@ function part(o) {
   const outline = o.outline || outlineOf(o.w, o.h);
   const area = area2(outline) - o.holes.reduce((s, h) => s + (h.k === 'c' ? Math.PI * h.d * h.d / 4 : h.w * h.h), 0);
   const sig = JSON.stringify([outline, o.th, o.holes]);
-  return { ...o, outline, area, mass: round1(area * o.th * ACRYLIC_DENSITY), qty: 1, sig, group: o.group || 'body' };
+  return { ...o, outline, area, mass: Math.round(area * o.th * ACRYLIC_DENSITY * 1000) / 1000, qty: 1, sig, group: o.group || 'body' };
 }
 
 export function build(pIn) {

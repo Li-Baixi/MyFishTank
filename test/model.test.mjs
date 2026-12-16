@@ -110,6 +110,7 @@ ok(base.dims.H === 266, 'default height 266');
 ok(near(c.vPipe, 0.482, 0.005), 'rain bar velocity ~0.48 m/s');
 ok(base.dims.rain.n === 26 && near(c.ratio, 0.72, 0.01), '26 holes, ratio 0.72');
 ok(c.outletLevel < base.dims.legH - 2, 'outlet level below the drainage gap');
+  uniqueParts(base.parts).forEach((q) => ok(q.mass >= 0.001 && Number.isFinite(q.mass), q.id + ' has a positive mass in grams'));
 ok(c.film < base.dims.legH - 2, 'film below the drainage gap');
 
 const variants = [
