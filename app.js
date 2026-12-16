@@ -73,6 +73,7 @@ function renderStatus() {
 }
 
 const row = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
+const mass = (kg) => (kg < 1 ? Math.round(kg * 1000) + ' g' : fmt(kg) + ' kg');
 function renderStats() {
   const d = D.dims, c = D.checks;
   $('#stats').innerHTML = [
@@ -154,10 +155,10 @@ function renderParts() {
   $('#partList').querySelectorAll('.pitem').forEach((b) => b.addEventListener('click', () => { curPart = b.dataset.id; renderParts(); writeHash(); }));
   const q = uniq.find((x) => x.id === curPart);
   const svg = partDrawing(q);
-  $('#partView').innerHTML = `<div class="part__head"><h3>${q.id.toUpperCase()} ${q.name}</h3><p class="part__meta">${q.qty} 件，厚 ${q.th} mm，${fmt(q.w)} × ${fmt(q.h)} mm，单件约 ${fmt(q.mass)} kg</p></div>
+  $('#partView').innerHTML = `<div class="part__head"><h3>${q.id.toUpperCase()} ${q.name}</h3><p class="part__meta">${q.qty} 件，厚 ${q.th} mm，${fmt(q.w)} × ${fmt(q.h)} mm，单件约 ${mass(q.mass)}</p></div>
     <div class="part__actions"><button class="btn btn--primary" type="button" id="dlDxf">下载 DXF</button><button class="btn" type="button" id="dlSvg">下载 SVG</button><button class="btn" type="button" id="dlAll">下载全部零件 DXF</button></div>
     <div class="part__fig">${svg}</div>
-    <h3 class="part__head">特征坐标（mm）</h3>
+    ${q.holes.length ? '<h3 class="part__head">特征坐标（mm）</h3>' : ''}
     ${featTable(q)}
     <p class="part__note">基准边是图的左边和下边。圆孔的坐标是圆心，方孔和槽是左下角。${q.notch ? `下沿中间开有腿口，宽 ${fmt(q.notch.w)}，高 ${fmt(q.notch.h)}。` : ''}${q.note}。</p>`;
   $('#dlDxf').addEventListener('click', () => download(`${q.id.toUpperCase()}_${q.name}.dxf`, dxfParts([{ ...q, _dx: 0, _dy: 0 }]), 'application/dxf'));
@@ -271,7 +272,7 @@ function buildPrint() {
   out.push(sheet('开料清单', stamp, `<div class="psheet__body one psheet__body--mid"><div class="psheet__text">${cutHtml}</div></div>`));
 
   uniq.forEach((q) => {
-    const note = `<div class="psheet__text"><h3>特征坐标（mm）</h3>${featTable(q)}<p>基准边是图的左边和下边。圆孔坐标是圆心，方孔和槽是左下角。${q.note}。</p></div>`;
+    const note = `<div class="psheet__text">${q.holes.length ? '<h3>特征坐标（mm）</h3>' : ''}${featTable(q)}<p>基准边是图的左边和下边。圆孔坐标是圆心，方孔和槽是左下角。${q.note}。</p></div>`;
     out.push(sheet(`零件图 ${q.id.toUpperCase()}，${q.name}`, `${q.qty} 件，厚 ${q.th} mm，${stamp}`, `<div class="psheet__body one psheet__body--stack">${fig(fit(partDrawing(q, { maxW: 640, maxH: 340 }), 961, 334))}${note}</div>`));
   });
 
