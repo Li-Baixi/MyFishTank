@@ -139,20 +139,18 @@ export function createScene(container) {
       const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
       m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), mats.pipeEdge)); plumbing.add(m); return m;
     };
-    const pumpTop = -T.tankH + 70, manY = pumpTop + rb, zs = d.bar.zs;
+    // pump, the single riser up into the chamber (or, with one bar, its elbow), the bars, their holes, the caps
+    const pumpTop = -T.tankH + 70, manY = pumpTop;
     const holeGeo = new THREE.CylinderGeometry(1.7, 1.7, 3, 10);
-    // pump and the manifold that splits its outlet to the risers
-    add(new THREE.BoxGeometry(110, 64, 64), d.riser.x + 20, pumpTop - 32, d.outlet.z);
-    add(cyl(rb, r), d.riser.x, pumpTop + rb / 2, d.outlet.z);
-    add(cyl((zs[zs.length - 1] - zs[0]) + od, r), d.riser.x, manY, (zs[0] + zs[zs.length - 1]) / 2, Math.PI / 2);
-    zs.forEach((z) => add(new THREE.SphereGeometry(r, 16, 12), d.riser.x, manY, z, 0, 0, 0, mats.pipe));
-    add(new THREE.SphereGeometry(r, 16, 12), d.riser.x, manY, d.outlet.z, 0, 0, 0, mats.pipe);
-    zs.forEach((z) => {
-      // riser, elbow turning into +x, rain bar, its holes, the cap
-      add(cyl(d.bar.y - rb - manY, r), d.riser.x, (d.bar.y - rb + manY) / 2, z);
-      const elbow = new THREE.Mesh(new THREE.TorusGeometry(rb, r, 12, 20, Math.PI / 2), mats.pipe);
-      elbow.position.set(d.riser.x + rb, d.bar.y - rb, z); elbow.rotation.z = Math.PI / 2;
-      elbow.add(new THREE.LineSegments(new THREE.EdgesGeometry(elbow.geometry, 20), mats.pipeEdge)); plumbing.add(elbow);
+    add(new THREE.BoxGeometry(110, 64, 64), d.riser.x + 20, pumpTop - 32, d.riser.z);
+    const riserTop = d.chamber ? d.chamber.y0 : d.bar.y - d.rb;
+    add(cyl(riserTop - manY, r), d.riser.x, (riserTop + manY) / 2, d.riser.z);
+    d.bar.zs.forEach((z) => {
+      if (!d.chamber) {
+        const elbow = new THREE.Mesh(new THREE.TorusGeometry(rb, r, 12, 20, Math.PI / 2), mats.pipe);
+        elbow.position.set(d.riser.x + rb, d.bar.y - rb, d.riser.z); elbow.rotation.z = Math.PI / 2;
+        elbow.add(new THREE.LineSegments(new THREE.EdgesGeometry(elbow.geometry, 20), mats.pipeEdge)); plumbing.add(elbow);
+      }
       add(cyl(d.bar.x1 - d.bar.x0, r), (d.bar.x0 + d.bar.x1) / 2, d.bar.y, z, 0, 0, Math.PI / 2);
       d.rain.xs.forEach((x) => {
         const m = new THREE.Mesh(holeGeo, mats.edge2 || (mats.edge2 = new THREE.MeshBasicMaterial({ color: S.bg })));
@@ -201,15 +199,16 @@ export function createScene(container) {
     setView(S.view, true);
   }
 
-  // One droplet's journey: pump, riser, elbow, rain bar, a hole, three trays, along the floor
-  // under the bottom tray, through the drain notch of the right divider, down the pipe, out of the nozzle.
+  // One droplet's journey: pump, riser, chamber, a rain bar, a hole, three drawers, along the floor
+  // under the bottom drawer, through the drain notch of the right divider, down the pipe, out of the nozzle.
   function newDrop(seed, anywhere) {
     const d = S.D.dims, T = S.D.p, dn = d.down;
     const bi = Math.floor(seed * d.nBars) % d.nBars, bz = d.bar.zs[bi];
     const xi = Math.floor(seed * 97 * d.rain.xs.length) % d.rain.xs.length, xh = d.rain.xs[xi];
     const yF = d.t + 2, yR = d.t + d.legH / 2, pumpTop = -T.tankH + 70;
     const segs = [
-      { a: [d.riser.x, pumpTop, bz], b: [d.riser.x, d.bar.y - d.rb, bz], v: 150 },
+      { a: [d.riser.x, pumpTop, d.riser.z], b: [d.riser.x, d.bar.y, d.riser.z], v: 150 },
+      { a: [d.riser.x, d.bar.y, d.riser.z], b: [d.riser.x, d.bar.y, bz], v: 90 },
       { a: [d.riser.x, d.bar.y, bz], b: [xh, d.bar.y, bz], v: 150 },
       { a: [xh, d.bar.y - d.pipeOd / 2, bz], b: [xh, yF, bz], v: 55 },
       { a: [xh, yR, bz], b: [dn.x, yR, d.outlet.z], v: 110 },
@@ -359,8 +358,10 @@ export function createScene(container) {
   return {
     setDesign(D) { S.D = D; build(); applyState(); },
     set(k, v) {
-      if (k === 'explode' && S.D) {
-        const f = (1 + 0.8 * v) / (1 + 0.8 * S.explode);
+      if ((k === 'explode' || k === 'open') && S.D) {
+        // the camera steps back as the drawers come out or the assembly spreads
+        const spread = (e, o) => 0.8 * e + 0.45 * Math.max(...o);
+        const f = (1 + spread(k === 'explode' ? v : S.explode, k === 'open' ? v : S.open)) / (1 + spread(S.explode, S.open));
         const dir = camera.position.clone().sub(controls.target).multiplyScalar(f);
         camera.position.copy(controls.target).add(dir);
       }

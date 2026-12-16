@@ -85,39 +85,75 @@ function check(p, label) {
   ok(openings.length === 3, 'three openings');
   openings.slice(1).forEach((o, k) => ok(o.y >= openings[k].y + openings[k].h + 4, 'shelf thickness between openings'));
 
-  // plumbing positions
+  // ---- water way: riser, chamber, bars, trays, floor, drain notch, down pipe
   ok(d.riserHole < d.cw && d.outletD < d.cw, 'holes narrower than the channel');
-  d.bar.zs.forEach((z) => {
-    ok(d.riser.x - d.riserHole / 2 >= d.t && d.riser.x + d.riserHole / 2 <= d.divL0 && z - d.riserHole / 2 >= d.t && z + d.riserHole / 2 <= d.W - d.t, 'riser hole inside the left channel');
-    ok(z - d.socketOd / 2 >= d.t && z + d.socketOd / 2 <= d.W - d.t, 'elbow socket inside the box depth');
-    ok(z > d.W - d.Dd + d.tt && z < d.W - d.tt, 'rain bar over the tray');
-  });
-  if (d.nBars === 2) ok(d.bar.zs[1] - d.bar.zs[0] >= d.socketOd, 'the two elbow sockets clear each other');
+  ok(d.riser.x - d.riserHole / 2 >= d.t && d.riser.x + d.riserHole / 2 <= d.divL0 && d.riser.z - d.riserHole / 2 >= d.t && d.riser.z + d.riserHole / 2 <= d.W - d.t, 'riser hole inside the left channel');
+  d.bar.zs.forEach((z) => ok(z > d.W - d.Dd + d.tt && z < d.W - d.tt, 'rain bar over the tray'));
   ok(d.outlet.x - d.outletD / 2 >= d.L - d.t - d.cw && d.outlet.x + d.outletD / 2 <= d.L - d.t && d.outlet.z - d.outletD / 2 >= d.t && d.outlet.z + d.outletD / 2 <= d.W - d.t, 'down pipe hole inside the right channel');
   ok(d.rain.firstX > d.zoneX0 && d.rain.lastX < d.zoneX1, 'rain bar holes over the tray zone');
-  ok(d.bar.x0 > d.divL1 - 1e-6 && d.bar.x1 < d.L - d.t, 'rain bar runs from the left tab to inside the right channel');
-  // divider tabs: every bar is carried in a hole that sits clear of the tab edges
-  ['A07', 'A08'].forEach((id) => {
-    const dv = D.parts.find((q) => q.id === id), dia = id === 'A07' ? d.holeL : d.holeR, top = d.z7 - d.tabClear;
-    ok(dv.holes.length === d.nBars && dv.holes.every((h) => h.d === dia), id + ' carries every rain bar');
-    const flagged = D.warn.some((w) => w.includes('耳孔'));
-    dv.holes.forEach((h) => ok(flagged || (h.x - h.d / 2 >= 3 && h.x + h.d / 2 <= dv.w - 3 && h.y - h.d / 2 >= d.z6 - d.t + 2 && h.y + h.d / 2 <= top - d.t - 3), id + ' tab hole clear of the tab edges, or flagged'));
-  });
+  ok(d.bar.x0 >= d.t + 20 - 1e-6 && d.bar.x1 < d.L - d.t, 'rain bar runs from its left support to inside the right channel');
+  // the right divider carries the right end of every bar
+  const rd = D.parts.find((q) => q.id === 'A08'), ld = D.parts.find((q) => q.id === 'A07'), top = d.z7 - d.tabClear;
+  ok(rd.holes.length === d.nBars && rd.holes.every((h) => h.d === d.holeR), 'right divider carries every rain bar');
+  rd.holes.forEach((h) => ok(h.x - h.d / 2 >= 3 && h.x + h.d / 2 <= rd.w - 3 && h.y - h.d / 2 >= d.z6 - d.t + 2 && h.y + h.d / 2 <= top - d.t - 3, 'right divider tab hole clear of the tab edges'));
+  if (d.nBars === 1) {
+    ok(ld.holes.length === 1 && ld.holes[0].d === d.holeL, 'a single bar is fed through the left divider tab');
+    ok(d.bar.y - d.socketOd / 2 - d.z6 >= 8 && d.z7 - (d.bar.y + d.socketOd / 2) >= 5, 'the elbow fits between the top drawer and the lid');
+  } else {
+    // one riser, a bonded chamber, two bars
+    ok(!ld.holes.length && Math.abs(aabb(ld).hi[1] - d.z6) < 0.01, 'left divider stops at the top opening when there is a chamber');
+    const c = d.chamber, cp = D.parts.filter((q) => q.sub === 'chamber');
+    ok(cp.length === 5, 'the chamber has five panels');
+    ok(c.z0 >= d.t + 3 && c.z0 + c.wid <= d.W - d.t - 3 && c.y0 >= d.z6 + 2 && c.y0 + c.hgt <= d.z7 - 2 && c.x1 <= d.zoneX0 + 15, 'chamber inside the rain zone, at the left end');
+    for (let a = 0; a < cp.length; a++) for (let b = a + 1; b < cp.length; b++) ok(!overlap(aabb(cp[a]), aabb(cp[b])), 'chamber panels ' + cp[a].id + '/' + cp[b].id + ' overlap');
+    const right = cp.find((q) => q.id === 'C05');
+    ok(right.holes.length === 2 && d.bar.zs.every((z, k) => near(right.holes[k].x + c.z0, z) && near(right.holes[k].y + c.y0, d.bar.y)), 'the chamber hands out both bars at their places');
+    ok(near(cp.find((q) => q.id === 'C01').holes[0].x + d.t, d.riser.x) && near(d.bar.x0, c.x1 - d.t), 'the riser enters the chamber, the bars leave through its right panel');
+    ok(Math.abs(aabb(cp[0]).lo[0] - d.t) < 0.01 && c.x1 >= d.divL1, 'the chamber closes the top of the left channel');
+  }
   // the way out for the water: the right divider is open at the bottom, higher than the tray legs
-  const rd = D.parts.find((q) => q.id === 'A08');
   ok(rd.notch && rd.notch.h >= d.legH + 1 && rd.notch.x >= 10 && rd.notch.x + rd.notch.w <= rd.w - 10, 'right divider has the drain notch');
-  ok(!D.parts.find((q) => q.id === 'A07').notch, 'left divider stays closed');
+  ok(!ld.notch, 'left divider stays closed');
   // cable notch in the rear wall, under the left channel
   const rw = D.parts.find((q) => q.id === 'A03');
   ok(rw.notch && rw.notch.x >= d.t && rw.notch.x + rw.notch.w <= d.divL0 && rw.notch.h >= 10, 'cable notch under the left channel');
   ok(D.checks.nozzleHead <= D.checks.nozzleRoom - 8 || D.warn.some((w) => w.includes('喷口')), 'nozzle head fits, or the model flags it');
+
+  // ---- drawers: two side walls each, standing on the floor or on the side members of a frame
+  D.trays.forEach((tr) => {
+    const walls = D.parts.filter((q) => q.id === 'B03' && q.layer === tr.i);
+    ok(walls.length === 2 && walls.some((q) => q.side === 'L') && walls.some((q) => q.side === 'R'), 'drawer ' + tr.i + ' has a left and a right side wall');
+    const [wl, wr] = [walls.find((q) => q.side === 'L'), walls.find((q) => q.side === 'R')].map((q) => aabb(q));
+    ok(near(wl.lo[0], d.zoneX0 + d.g) && near(wr.hi[0], d.zoneX1 - d.g) && wl.hi[0] - wl.lo[0] >= 2, 'the two side walls sit at the two sides of the drawer');
+    const back = D.parts.filter((q) => q.id === 'B04' && q.layer === tr.i).map(aabb)[0];
+    ok(near(d.Hd[tr.i] - (back.hi[1] - tr.yLo), d.airGap - d.g), 'the back wall leaves the air slot above it');
+    const front = D.parts.filter((q) => q.id === 'B01' && q.layer === tr.i).map(aabb)[0];
+    ok(near(front.hi[1] - front.lo[1], d.Hd[tr.i]), 'the front panel fills the opening height less the gaps');
+    if (tr.i === 0) ok(near(wl.lo[1], tr.yLo + d.g), 'bottom drawer stands on the floor');
+    else {
+      const fr = D.parts.find((q) => q.id === 'A06' && q.layer === tr.i), fb = aabb(fr);
+      ok(near(wl.lo[1], fb.hi[1] + d.g), 'drawer ' + tr.i + ' stands on its frame');
+      // the four legs land on the side members, along the whole depth they sweep
+      [wl, wr].forEach((wb) => {
+        const u0 = wb.lo[0] - d.zoneX0, u1 = wb.hi[0] - d.zoneX0;
+        ok(u0 >= 0 && u1 <= 12 + 1e-6 || u0 >= d.zoneW - 12 - 1e-6 && u1 <= d.zoneW + 1e-6, 'legs stay on a side member of the frame');
+      });
+      fr.holes.forEach((h) => {
+        const inSide = (h.x >= 3 && h.x <= 9) || (h.x >= d.zoneW - 9 && h.x <= d.zoneW - 3), inFront = h.y >= d.Di - 14 + 4 && h.y <= d.Di - 4;
+        ok((inSide && h.y <= d.Di - 14) || (inFront && h.x >= 12 + 4 && h.x <= d.zoneW - 16), 'frame drain holes sit in the members, not in the open window');
+      });
+    }
+  });
+  ok(D.checks.struct.edgeM < D.checks.struct.creepM / 10, 'drawer bottom far below the creep threshold under the media');
+  ok(D.checks.struct.pressM < D.checks.struct.creepM || D.warn.some((w) => w.includes('抽屉板加厚')), 'drawer bottom under a hand press: safe, or flagged');
   if (d.overflow) {
     ok(d.overflow.y > d.z6 && d.overflow.y + d.overflow.h < d.z7 - 6 && d.overflow.x > d.zoneX0 && d.overflow.x + d.overflow.w < d.zoneX1, 'overflow slot inside the top rail, over the tray zone');
     ok(D.checks.ovCap >= D.checks.flow, 'overflow slot passes the pump flow');
   }
 
   // numbers are finite
-  Object.values(D.checks).forEach((v) => ok(Number.isFinite(v), 'finite check value'));
+  Object.values(D.checks).filter((v) => typeof v !== 'object').forEach((v) => ok(Number.isFinite(v), 'finite check value'));
+  Object.values(D.checks.struct).forEach((v) => ok(Number.isFinite(v), 'finite structure value'));
   return D;
 }
 
@@ -131,7 +167,9 @@ ok(base.dims.H === 284, 'default height 284');
 ok(near(c.vPipe, 0.241, 0.005), 'rain bar velocity ~0.24 m/s');
 ok(base.dims.bar.zs.length === 2 && base.dims.outletD === 32, 'two rain bars, one down pipe hole');
 ok(near(c.vNoz, 0.368, 0.02), 'nozzle jet ~0.37 m/s');
-ok(near(base.trays[0].inner, 52, 0.01), 'tray inner height stays 52 mm');
+ok(near(base.trays[0].inner, 51, 0.01), 'tray inner height 51 mm');
+ok(uniqueParts(base.parts).find((q) => q.id === 'B03').qty === 6, 'six drawer side walls in the cut list');
+ok(uniqueParts(base.parts).filter((q) => q.th !== 5).length === 0, 'every part is cut from 5 mm sheet');
 ok(base.dims.rain.n === 26 && near(c.ratio, 0.36, 0.01), '26 holes, ratio 0.36');
 ok(c.outletLevel < base.dims.legH - 2, 'outlet level below the drainage gap');
   uniqueParts(base.parts).forEach((q) => ok(q.mass >= 0.001 && Number.isFinite(q.mass), q.id + ' has a positive mass in grams'));
@@ -150,6 +188,8 @@ const variants = [
   ['tall rain zone', { Rz: 70 }],
   ['no overflow', { overflow: false }],
   ['single bar', { bars: 1 }],
+  ['4 mm trays', { tt: 4 }],
+  ['no vents', { vents: false }],
   ['down pipe DN20', { downOd: 25, nozzleId: 18 }],
   ['down pipe DN32', { downOd: 40, nozzleId: 28 }],
   ['150 + 8mm + pipe 32', { W: 150, t: 8, pipeOd: 32, Oh: [72, 66, 60] }]

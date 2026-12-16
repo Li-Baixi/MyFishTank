@@ -47,8 +47,8 @@ export function sideSection(D, opt = {}) {
     cutV(q, u).forEach(([v0, v1]) => sh.path(poly([wp(q, u, v0, 0), wp(q, u, v1, 0), wp(q, u, v1, q.th), wp(q, u, v0, q.th)], (w) => X(w[2]), (w) => Y(w[1])), q.loose ? 'loose' : 'cut'));
   });
   // visible behind the cut: each tray's right side wall with its legs
-  D.parts.filter((q) => q.id.startsWith('B03') && q.mirror).forEach((q) => {
-    sh.path(poly(q.outline.map((p) => wp(q, p[0], p[1], 0, q.mirror[0])), (w) => X(w[2]), (w) => Y(w[1])), 'hl');
+  D.parts.filter((q) => q.id === 'B03' && q.side === 'R').forEach((q) => {
+    sh.path(poly(q.outline.map((p) => wp(q, p[0], p[1], 0)), (w) => X(w[2]), (w) => Y(w[1])), 'hl');
   });
   // and the right divider: its tab with the bearing hole, its drain notch at the bottom
   const rd = part(D, 'A08');
@@ -65,13 +65,15 @@ export function sideSection(D, opt = {}) {
   const lab = (z, yy, tx, ty, t, anchor = 'start') => sh.leader(X(z), Y(yy), tx, ty, t, anchor);
   lab(d.W - d.t / 2, d.z7 + d.t / 2, xR + 24, yT + 6, '顶盖（活动件）');
   lab(d.bar.zs[d.bar.zs.length - 1], d.bar.y, xR + 24, yT + 28, `雨淋管 ${d.nBars} 根，Ø${fmt(d.pipeOd)}`);
-  lab(d.bar.zs[d.bar.zs.length - 1], d.bar.y, xR + 24, yT + 50, '耳孔托住雨淋管两端');
-  lab(d.W - d.Dd / 2, d.shelfTop[1] - d.t / 2, xR + 24, yT + 84, '层板');
+  lab(d.bar.zs[d.bar.zs.length - 1], d.bar.y, xR + 24, yT + 50, '右端由耳孔托住');
+  lab(d.W - d.Dd / 2, d.shelfTop[1] - d.t / 2, xR + 24, yT + 84, '滑道框：托住支腿，中间敞开');
   lab(d.W - d.tt / 2, d.openLo[1] + d.Oh[1] / 2, xR + 24, yT + 118, '抽屉前面板');
   lab(d.t / 2, d.H * 0.55, xL - 10, yT + 20, '后板', 'end');
+  lab(d.W - d.Dd + d.tt / 2, d.openLo[1] + d.g + d.legH + d.Hd[1] - d.airGap, xL - 10, yT + 44, '透气缝', 'end');
+  if (d.chamber) lab(d.bar.zs[0] - d.pipeOd, d.chamber.y0 + d.chamber.hgt / 2, xR + 24, yT - 12, `分水盒：一根立管进，${d.nBars} 根雨淋管出`);
   lab(d.Li / 2, d.t / 2, X(d.Li / 2) + 20, yB + 46, '底板');
-  const tray0 = D.parts.find((q) => q.id.startsWith('B03') && q.mirror);
-  const zLeg = wp(tray0, d.legLen / 2, 0, 0, tray0.mirror[0])[2];
+  const tray0 = D.parts.find((q) => q.id === 'B03' && q.side === 'R');
+  const zLeg = wp(tray0, d.legLen / 2, 0, 0)[2];
   lab(zLeg, d.openLo[0] + d.g + d.legH / 2, xL - 10, yB + 26, '支腿', 'end');
   lab(d.W - d.Dd + 40, d.openLo[0] + d.g + d.legH + d.tt / 2, xL - 10, yB + 50, '抽屉底板', 'end');
   lab(d.drainNotch.x + d.t + d.drainNotch.w / 2, d.t + d.drainNotch.h, xR + 24, yB + 22, '通水缺口');
@@ -105,7 +107,8 @@ export function planSection(D, opt = {}) {
   });
   // above and below the cut: rain bars, riser holes, the down pipe hole
   d.bar.zs.forEach((z) => sh.rect(X(d.bar.x0), Y(z - d.pipeOd / 2), (d.bar.x1 - d.bar.x0) * s, d.pipeOd * s, 'dash'));
-  d.riser.zs.forEach((z) => sh.circle(X(d.riser.x), Y(z), d.riserHole / 2 * s, 'dash'));
+  sh.circle(X(d.riser.x), Y(d.riser.z), d.riserHole / 2 * s, 'dash');
+  if (d.chamber) sh.rect(X(d.chamber.x0), Y(d.chamber.z0), d.chamber.len * s, d.chamber.wid * s, 'dash');
   sh.circle(X(d.outlet.x), Y(d.outlet.z), d.outlet.d / 2 * s, 'dash');
 
   sh.dimH(xL, xR, yB + 34, fmt(d.L), yB);
@@ -118,11 +121,11 @@ export function planSection(D, opt = {}) {
 
   const lab = (x, z, tx, ty, t, anchor = 'start') => sh.leader(X(x), Y(z), tx, ty, t, anchor);
   lab(d.L * 0.58, d.t / 2, X(d.L * 0.58) + 34, yT - 10, '后板（靠墙一侧）');
-  lab(d.zoneX0 + 50, d.bar.zs[0], X(d.zoneX0 + 8), yT - 30, `雨淋管 ${d.nBars} 根（在剖切面上方）`);
+  lab(d.bar.x1 - 36, d.bar.zs[d.bar.zs.length - 1], X(300), yT - 30, `雨淋管 ${d.nBars} 根（在剖切面上方）`, 'end');
   lab(d.L - d.t - d.cw - d.t / 2, d.t + 4, X(d.L - d.t - d.cw) + 12, yT - 30, '右立板');
-  lab(d.t + d.cw / 2, d.t + 22, X(d.t + d.cw / 2) + 34, yT - 10, '左管槽，内走立管');
+  lab(d.t + d.cw / 2, d.t + 22, X(d.t + d.cw / 2) + 34, yT - 10, d.chamber ? '分水盒在左管槽上方，一转二' : '左管槽，内走立管');
   lab(d.L - d.t - d.cw / 2, d.t + 22, X(d.L - d.t - d.cw / 2) + 30, yT - 10, '右水槽，出水');
-  lab(d.riser.x, d.riser.zs[d.riser.zs.length - 1], xL - 92, Y(d.riser.zs[d.riser.zs.length - 1]) + 40, `立管孔 ${d.nBars} 个（底板）`, 'end');
+  lab(d.riser.x, d.riser.z, xL - 92, Y(d.riser.z) + 40, '立管孔（底板）', 'end');
   lab(d.outlet.x, d.outlet.z - d.outlet.d / 2, xR + 96, Y(d.outlet.z) - 8, '下水管孔（底板）');
   lab(d.L * 0.7, d.W - d.t / 2, xR + 96, Y(d.W - d.t / 2) + 18, '前板');
   lab(d.zoneX0 + d.zoneW / 2, d.W * 0.76, X(d.zoneX0 + d.zoneW / 2), Y(d.W * 0.76), '抽屉区（俯视为上层抽屉）');
@@ -150,6 +153,7 @@ export function frontElevation(D, opt = {}) {
   // hidden: rain bars, risers, the cable notch in the rear wall, the down pipe below the floor
   sh.rect(X(d.bar.x0), Y(d.bar.y + d.pipeOd / 2), (d.bar.x1 - d.bar.x0) * s, d.pipeOd * s, 'dash');
   sh.rect(X(d.riser.x - d.pipeOd / 2), Y(d.bar.y), d.pipeOd * s, d.bar.y * s, 'dash');
+  if (d.chamber) sh.rect(X(d.chamber.x0), Y(d.chamber.y0 + d.chamber.hgt), d.chamber.len * s, d.chamber.hgt * s, 'dash');
   sh.rect(X(d.cableNotch.x), Y(d.cableNotch.h), d.cableNotch.w * s, d.cableNotch.h * s, 'dash');
   sh.rect(X(d.outlet.x - d.down.od / 2), Y(0), d.down.od * s, (d.down.od) * s, 'dash');
 
@@ -158,7 +162,8 @@ export function frontElevation(D, opt = {}) {
   sh.dimV(xL - 38, yB, yT, fmt(d.H), xL);
   let y = 0;
   STACK(d).forEach((h) => { sh.dimV(xR + 38, Y(y), Y(y + h), fmt(h), xR); y += h; });
-  sh.leader(X(d.riser.x), Y(d.openLo[0] + 14), X(d.riser.x) + 40, yT - 12, `立管 ${d.nBars} 根（内藏）`);
+  sh.leader(X(d.riser.x), Y(d.openLo[0] + 14), X(d.riser.x) + 40, yT - 12, '立管（内藏）');
+  if (d.chamber) sh.leader(X(d.chamber.x1 - 8), Y(d.chamber.y0 + d.chamber.hgt), X(d.chamber.x1) + 10, yT - 34, '分水盒，一转二（内藏）');
   sh.leader(X(d.bar.x1 - 150), Y(d.bar.y), X(d.bar.x1 - 150), yT - 12, `雨淋管 ${d.nBars} 根（内藏）`);
   sh.text(xR + 34, yB + 24, '虚线为内部构件', 'lb', 'start');
   if (d.overflow) sh.leader(X(d.overflow.x + d.overflow.w / 2), Y(d.overflow.y + d.overflow.h), X(d.overflow.x) + 60, yT - 34, '应急溢流口');
@@ -175,7 +180,7 @@ export function exploded(D, opt = {}) {
   const ro = d.pipeOd / 2, dn = d.down;
   const boxOf = (id, lo, hi) => ({ q: { id, name: id, th: 0 }, pipe: true, b: { lo, hi } });
   d.bar.zs.forEach((z) => {
-    items.push(boxOf('P01', [d.riser.x - ro, -20, z - ro], [d.riser.x + ro, d.bar.y + lift - d.rb, z + ro]));
+    items.push(boxOf('P01', d.chamber ? [d.riser.x - ro, -20, d.riser.z - ro] : [d.riser.x - ro, -20, z - ro], d.chamber ? [d.riser.x + ro, d.chamber.y0 + 70, d.riser.z + ro] : [d.riser.x + ro, d.bar.y + lift - d.rb, z + ro]));
     items.push(boxOf('P02', [d.bar.x0, d.bar.y + lift - ro, z - ro], [d.bar.x1, d.bar.y + lift + ro, z + ro]));
   });
   items.push(boxOf('P03', [dn.x - dn.od / 2, dn.yRun - dn.od / 2, dn.z - dn.od / 2], [dn.x + dn.od / 2, -d.rb, dn.z + dn.od / 2]));
@@ -192,7 +197,8 @@ export function exploded(D, opt = {}) {
   order.forEach(({ i }) => {
     const it = items[i], { lo, hi } = it.b;
     const c = (a, b, e) => [a ? hi[0] : lo[0], b ? hi[1] : lo[1], e ? hi[2] : lo[2]];
-    face([c(0, 1, 0), c(1, 1, 0), c(1, 1, 1), c(0, 1, 1)], it.pipe ? 'var(--d-face-2)' : 'var(--d-face-1)');
+    if (it.q.outline) face(it.q.outline.map((p) => wp(it.q, p[0], p[1], it.q.th)), 'var(--d-face-1)');
+    else face([c(0, 1, 0), c(1, 1, 0), c(1, 1, 1), c(0, 1, 1)], 'var(--d-face-2)');
     face([c(0, 0, 1), c(1, 0, 1), c(1, 1, 1), c(0, 1, 1)], it.pipe ? 'var(--d-face-3)' : 'var(--d-face-2)');
     face([c(1, 0, 0), c(1, 1, 0), c(1, 1, 1), c(1, 0, 1)], 'var(--d-face-3)');
     if (it.q.id === 'A02') it.q.holes.filter((h) => h.k === 'r').forEach((h) => face([wp(it.q, h.x, h.y, it.q.th), wp(it.q, h.x + h.w, h.y, it.q.th), wp(it.q, h.x + h.w, h.y + h.h, it.q.th), wp(it.q, h.x, h.y + h.h, it.q.th)], 'var(--d-face-3)'));
@@ -200,11 +206,11 @@ export function exploded(D, opt = {}) {
   // balloons: one per part id, on the first instance
   const seen = new Set();
   items.forEach((it) => {
-    const key = it.q.id;
+    const key = it.q.sub === 'chamber' ? '分水盒' : it.q.id;
     if (seen.has(key)) return; seen.add(key);
     const { lo, hi } = it.b;
     const p = P([(lo[0] + hi[0]) / 2, hi[1], (lo[2] + hi[2]) / 2]);
-    sh.circle(p[0], p[1] - 16, 13, 'bal');
+    sh.circle(p[0], p[1] - 16, key.length > 3 ? 20 : 13, 'bal');
     sh.text(p[0], p[1] - 11, key, 'lb');
   });
   return sh.svg('爆炸图');
@@ -232,6 +238,7 @@ export function flowSchematic(D, opt = {}) {
   // pipes, from the fittings down to where the view breaks
   const ro = d.pipeOd / 2, dn = d.down;
   sh.rect(X(d.riser.x - ro), Y(d.bar.y - d.rb), d.pipeOd * s, (d.bar.y - d.rb + below) * s, 'pipe', 'var(--d-fill)');
+  if (d.chamber) sh.rect(X(d.chamber.x0), Y(d.chamber.y0 + d.chamber.hgt), d.chamber.len * s, d.chamber.hgt * s, 'pipe', 'var(--d-fill)');
   sh.rect(X(d.riser.x), Y(d.bar.y + ro), (d.bar.x1 - d.riser.x) * s, d.pipeOd * s, 'pipe', 'var(--d-fill)');
   d.rain.xs.forEach((x) => sh.line(X(x), Y(d.bar.y - ro), X(x), Y(d.z6 - d.g), 'flowline'));
   sh.rect(X(dn.x - dn.od / 2), Y(2), dn.od * s, (2 + below) * s, 'pipe', 'var(--d-fill)');
@@ -256,15 +263,17 @@ export function flowSchematic(D, opt = {}) {
   // the path
   const mid = d.zoneX0 + d.zoneW * 0.74, yr = d.t + d.legH / 2;
   const P = (x, y) => `${r(X(x))} ${r(Y(y))}`, PI = (x, y) => `${r(X(x))} ${r(I(y))}`;
-  sh.path(`M${P(d.riser.x, yCut / 1 - (yCut - Y(-20)))} L${P(d.riser.x, d.bar.y - d.rb - 6)}`, 'flow');
-  sh.path(`M${P(d.riser.x, d.bar.y)} L${P(d.bar.x1 - 14, d.bar.y)}`, 'flow');
+  sh.path(`M${P(d.riser.x, -20)} L${P(d.riser.x, d.bar.y - d.rb - 6)}`, 'flow');
+  sh.path(`M${P(d.bar.x0, d.bar.y)} L${P(d.bar.x1 - 14, d.bar.y)}`, 'flow');
   sh.path(`M${P(mid, d.z6 - 2)} L${P(mid, yr + 10)}`, 'flow');
   sh.path(`M${P(mid, yr)} L${P(d.outlet.x - dn.od / 2 - 2, yr)}`, 'flow');
   sh.path(`M${PI(dn.x, yb - 40 / s)} L${PI(dn.x, dn.yRun + 16)}`, 'flow');
   sh.path(`M${PI(dn.x - d.rb, dn.yRun)} L${PI(dn.x - d.rb - dn.run - 26, dn.yRun)}`, 'flow');
-  const steps = [[d.riser.x, -96, '1'], [d.bar.x1 - 4, d.bar.y + 22, '2'], [mid + 24, (d.z6 + d.z5) / 2, '3'], [d.zoneX1 + d.t + 22, yr + 16, '4'], [d.outlet.x + 24, -60, '5'], [dn.x - d.rb - dn.run - 46, dn.yRun + 22, '6']];
-  const legend = ['1  水泵出水，经底板立管孔上升', '2  弯头接入雨淋管，前后各一根', '3  雨淋孔自上而下滴流三层', '4  底板汇流，经右立板下沿的通水缺口进右水槽', '5  下水管下到缸底附近', '6  喷口贴底，吹向水泵一侧'];
+  const steps = [[d.riser.x, -96, '1'], [d.bar.x1 - 4, d.bar.y + 22, '2'], [mid + 24, (d.z6 + d.z5) / 2, '3'], [d.zoneX1 + d.t + 22, yr + 16, '4'], [d.outlet.x + 24, -60, '5']];
+  const stepsInset = [[dn.x - d.rb - dn.run - 46, dn.yRun + 22, '6']];
+  const legend = ['1  水泵出水，经底板立管孔上升', '2  分水盒一转二，接入前后两根雨淋管', '3  雨淋孔自上而下滴流三层', '4  底板汇流，经右立板下沿的通水缺口进右水槽', '5  下水管下到缸底附近', '6  喷口贴底，吹向水泵一侧'];
   steps.forEach(([x, y, n]) => { sh.circle(X(x), Y(y), 11, 'bal'); sh.text(X(x), Y(y) + 4, n, 'lb'); });
+  stepsInset.forEach(([x, y, n]) => { sh.circle(X(x), I(y), 11, 'bal'); sh.text(X(x), I(y) + 4, n, 'lb'); });
   legend.forEach((t, i) => sh.text(X(d.L) + 44, Y(d.H) + 20 + i * 26, t, 'lg', 'start'));
   sh.dimH(X(0), X(d.L), yTop - 28, fmt(d.L), yTop);
   sh.dimV(X(0) - 38, Y(0), Y(d.H), fmt(d.H), X(0));

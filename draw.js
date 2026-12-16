@@ -11,7 +11,9 @@ const uniqSorted = (arr) => [...new Set(arr.map((v) => r(v)))].sort((a, b) => a 
 
 export const FEATURE_NAME = {
   overflow: '应急溢流口', slot: '漏水孔', tslot: '沥水孔', lidgrip: '抠手孔', grip: '抠手槽',
-  riser: '立管孔', outlet: '下水管孔', tabL: '耳孔（穿弯头）', tabR: '耳孔（托雨淋管）'
+  riser: '立管孔', outlet: '下水管孔', tabL: '耳孔（穿弯头）', tabR: '耳孔（托雨淋管）',
+  fdrain: '边条漏水孔', vent: '透气孔', cbar: '雨淋管孔', criser: '立管孔',
+  fdrain: '边条漏水孔', vent: '透气孔', cbar: '雨淋管孔', criser: '立管孔'
 };
 export function featureName(h) {
   if (!h.label) return h.k === 'c' ? '圆孔' : '矩形孔';
@@ -96,15 +98,30 @@ export function partDrawing(q, opt = {}) {
   const rectG = Object.values(groupBy(rects, (h) => `${h.w}|${h.h}`));
   const slotG = rectG.filter((g) => g.length >= 4), singles = rectG.filter((g) => g.length < 4).flat();
   const circG = Object.values(groupBy(circs, (h) => h.d)).sort((a, b) => b[0].x - a[0].x);
+  // circles. A staggered grid gets its pitches and one label. Anything else is sorted into runs
+  // (a row: same y; a column: same x), by the orientation that covers the most holes with the fewest
+  // runs. Each run is dimensioned from the datum to its first hole, then count x pitch. Other holes get both coordinates.
+  const runsOf = (list) => {
+    const groupBy = (key) => { const m = new Map(); list.forEach((h) => { const k = key(h); if (!m.has(k)) m.set(k, []); m.get(k).push(h); }); return [...m.values()]; };
+    const rows = groupBy((h) => h.y).filter((g) => g.length > 1), cols = groupBy((h) => h.x).filter((g) => g.length > 1);
+    const cov = (a) => a.reduce((s, g) => s + g.length, 0);
+    const useCols = cov(cols) > cov(rows) || (cov(cols) === cov(rows) && cols.length < rows.length);
+    const runs = useCols ? cols : rows, inRun = new Set(runs.flat());
+    return { useCols, runs, singles: list.filter((h) => !inRun.has(h)), grid: list.length > 8 && uniqSorted(list.map((h) => h.x)).length > 3 && uniqSorted(list.map((h) => h.y)).length > 2 };
+  };
+  const extraOf = (list) => { if (list.length < 2) return 0; const r0 = runsOf(list); return r0.grid ? 0 : r0.runs.length + r0.singles.length - 1; };
+  const extraB = circG.reduce((s, list) => s + extraOf(list), 0), extraL = extraB;
+  // singles: one x chain per distinct x extent above the view, y chains to the right
   const xG = Object.values(groupBy(singles, (h) => `${h.x}|${h.w}`));
   const oneChain = xG.length <= 1;
-  const nTop = Math.max(xG.length, 0), nRight = (oneChain ? (singles.length ? 1 : 0) : xG.length) + slotG.length + (q.notch ? 1 : 0);
+  const yEx = Object.values(groupBy(singles, (h) => `${h.y}|${h.h}`)).map((g) => g[0]);
+  const nTop = Math.max(xG.length, 0), nRight = (oneChain ? (yEx.length ? 1 : 0) : xG.length) + slotG.length + (q.notch ? 1 : 0);
   const nBottom = circG.length + slotG.length + (q.notch ? 1 : 0), nLeft = circG.length;
 
   const s = Math.min((opt.maxW || 660) / q.w, (opt.maxH || 400) / q.h, 5);
   const vw = q.w * s, vh = q.h * s;
   const padT = 30 + 30 * nTop, padR = 38 + 32 * Math.max(nRight, 1) + 110;
-  const padB = 34 + 32 * nBottom + 12, padL = 38 + 32 * nLeft + 46;
+  const padB = 34 + 32 * (nBottom + extraB) + 12, padL = 38 + 32 * (nLeft + extraL) + 46;
   const sh = new Sheet(Math.ceil(vw + padL + padR), Math.ceil(vh + padT + padB));
   sh.s = s;
   const X = (u) => padL + u * s, Y = (v) => padT + (q.h - v) * s;
@@ -150,8 +167,7 @@ export function partDrawing(q, opt = {}) {
     sh.text(xD + 14, yT - 12 - gi * 18, `${list.length} 槽 ${fmt(h0.w)} × ${fmt(h0.h)}`, 'lb', 'start');
   });
 
-  // circles: the first from both datums; a row of them also gets count x pitch; a staggered
-  // grid gets the column pitch, the row pitch and one label instead of a chain per row.
+
   circG.forEach((list, ci) => {
     const h0 = list[0];
     const yD = yB + 34 + 32 * (ci + 1), xD = xL - 38 - 32 * (ci + 1), rad = h0.d / 2 * s;
@@ -159,19 +175,29 @@ export function partDrawing(q, opt = {}) {
     const perRow = {};
     list.forEach((h) => { perRow[h.y] = (perRow[h.y] || 0) + 1; });
     const cols = Math.max(...Object.values(perRow));
-    sh.chainH([0, h0.x].map(X), yD, yB);
-    sh.chainV([0, h0.y].map(Y), xD, xL);
-    if (list.length > 8 && xs.length > 3 && ys.length > 2) {
+    const t = list.length + ' × Ø' + fmt(h0.d);
+    const rr = list.length > 1 ? runsOf(list) : null;
+    let bx = 0, by = 0;
+    if (!rr || rr.grid) { sh.chainH([0, h0.x].map(X), yD, yB); sh.chainV([0, h0.y].map(Y), xD, xL); }
+    if (rr && rr.grid) {
       const pitch = r(2 * (xs[1] - xs[0])), rowPitch = r(ys[1] - ys[0]);
       sh.dimH(X(h0.x), X(h0.x + (cols - 1) * pitch), yD, cols + ' × ' + fmt(pitch), yB);
       sh.dimV(xD, Y(h0.y), Y(h0.y + (ys.length - 1) * rowPitch), ys.length + ' × ' + fmt(rowPitch), xL);
       const last = list[list.length - 1];
-      sh.leader(X(last.x), Y(last.y), xR + 46, yT - 16, list.length + ' × Ø' + fmt(h0.d) + '，交错排列');
-    } else if (list.length > 1) {
-      const sameX = xs.length === 1;
-      if (sameX) sh.dimV(xD, Y(ys[0]), Y(ys[ys.length - 1]), list.length + ' × ' + fmt(r((ys[ys.length - 1] - ys[0]) / (ys.length - 1))), xL);
-      else { sh.dimH(X(xs[0]), X(xs[xs.length - 1]), yD, list.length + ' × ' + fmt(r((xs[xs.length - 1] - xs[0]) / (xs.length - 1))), yB); sh.chainV([0, h0.y].map(Y), xD, xL); }
-      const t = list.length + ' × Ø' + fmt(h0.d);
+      sh.leader(X(last.x), Y(last.y), xR + 46, yT - 16, t + '，交错排列');
+    } else if (rr) {
+      // a run's position from the datum, then its length as count x pitch, each run on its own levels
+      rr.runs.forEach((g) => {
+        const c = uniqSorted(g.map((h) => (rr.useCols ? h.y : h.x))), fixed = rr.useCols ? g[0].x : g[0].y;
+        const lbl = g.length + ' × ' + fmt(r((c[c.length - 1] - c[0]) / (g.length - 1)));
+        const y2 = yB + 34 + 32 * (ci + 1 + bx++), x2 = xL - 38 - 32 * (ci + 1 + by++);
+        if (rr.useCols) { sh.chainH([0, fixed].map(X), y2, yB); sh.chainV([0, c[0]].map(Y), x2, xL); sh.dimV(x2, Y(c[0]), Y(c[c.length - 1]), lbl, xL); }
+        else { sh.chainH([0, c[0]].map(X), y2, yB); sh.dimH(X(c[0]), X(c[c.length - 1]), y2, lbl, yB); sh.chainV([0, fixed].map(Y), x2, xL); }
+      });
+      rr.singles.forEach((h) => {
+        const y2 = yB + 34 + 32 * (ci + 1 + bx++), x2 = xL - 38 - 32 * (ci + 1 + by++);
+        sh.chainH([0, h.x].map(X), y2, yB); sh.chainV([0, h.y].map(Y), x2, xL);
+      });
       const right = X(h0.x) + rad + textW(t, sh.ts) + 10 < xR + 150;
       sh.text(X(h0.x) + (right ? rad + 8 : -rad - 8), Y(h0.y) + 4, t, 'lb', right ? 'start' : 'end');
     } else if (rad >= 14) sh.text(X(h0.x), Y(h0.y) + 4, 'Ø' + fmt(h0.d), 'lb');

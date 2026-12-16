@@ -16,10 +16,11 @@ export const DEFAULTS = {
   L: 450,        // box length
   W: 180,        // box depth (150, 180 or 200)
   t: 5,          // body sheet thickness
-  tt: 4,         // tray sheet thickness
+  tt: 5,         // tray sheet thickness (5 keeps one sheet stock for the whole job)
   g: 1,          // reveal gap around a drawer front
   legH: 14,      // tray legs: clearance under the tray bottom (drainage gap)
   legLen: 30,    // tray legs length along the depth
+  airGap: 8,      // the tray back wall sits this far below its rim: an air slot up through the layers
   Oh: [72, 72, 72], // opening height of the three layers, bottom to top
   Rz: 48,        // rain zone clear height above the top tray
   pipeOd: 25,    // rain bar / riser pipe outside diameter (20, 25, 32)
@@ -123,7 +124,12 @@ export function build(pIn) {
   const holeR = pipeOd + 2;                  // right tab: a close fit on the bare pipe
 
   // Floor openings, in world coordinates
-  const riser = { x: round1(t + cw / 2), zs: barZ };           // risers, one under each bar
+  const riser = { x: round1(t + cw / 2), z: round1(W / 2) };     // one riser up the middle of the left channel
+  // One riser feeds two bars through a small bonded chamber (the manifold) at the left end of the rain zone.
+  const barGap = nBars === 2 ? round1(barZ[1] - barZ[0]) : 0;
+  const chamber = nBars === 2 ? { hgt: 40, wid: round1(barGap + 40), x0: t, x1: Math.max(t + 50, divL1 + t) } : null;
+  if (chamber) chamber.len = round1(chamber.x1 - chamber.x0);
+  if (chamber) { chamber.y0 = round1(z6 + (Rz - chamber.hgt) / 2); chamber.z0 = round1(W / 2 - chamber.wid / 2); }
   const outlet = { x: round1(L - t - cw / 2), z: round1(W / 2), d: downOd }; // one hole for the down pipe
 
   const errors = [];
@@ -141,7 +147,7 @@ export function build(pIn) {
   const drainNotch = { x: 20, w: round1(Di - 40), h: legH + 2 };       // right divider, bottom edge
 
   const floorHoles = [
-    ...barZ.map((z) => ({ ...circ(r1(riser.x - t), r1(z - t), riserHole), label: 'riser' })),
+    { ...circ(r1(riser.x - t), r1(riser.z - t), riserHole), label: 'riser' },
     { ...circ(r1(outlet.x - t), r1(outlet.z - t), downOd), label: 'outlet' }
   ];
 
@@ -175,26 +181,52 @@ export function build(pIn) {
   parts.push(part({ id: 'A04', name: '左端板', th: t, group: 'body', w: Di, h: H, holes: [], fr: frame(Zc, Yc, [t, 0, t]), note: endNote }));
   parts.push(part({ id: 'A05', name: '右端板', th: t, group: 'body', w: Di, h: H, holes: [], fr: frame(Zc, Yc, [L, 0, t]), note: endNote }));
 
-  // ---- Shelves between the dividers, perforated
-  const shelfGrid = holeGrid(zoneW, Di, 10, 15, 8);
+  // ---- Slide frames between the drawer levels. Two side members carry the four legs of the
+  // drawer above, a front member backs the thin rail of the front wall between two openings,
+  // and the middle is open: water from the drawer bottom falls straight onto the media below.
+  const sideW = 12, frontW = 14;
+  const frameOutline = [[0, 0], [sideW, 0], [sideW, Di - frontW], [zoneW - sideW, Di - frontW], [zoneW - sideW, 0], [zoneW, 0], [zoneW, Di], [0, Di]];
+  const frameHoles = [];
+  for (let v = 18; v <= Di - frontW - 12; v += 22) [6, zoneW - 6].forEach((u) => frameHoles.push({ ...circ(u, round1(v), 6), label: 'fdrain' }));
+  for (let u = sideW + 14; u <= zoneW - sideW - 14; u += 24) frameHoles.push({ ...circ(round1(u), Di - frontW / 2, 8), label: 'fdrain' });
   [0, 1].forEach((i) => parts.push(part({
-    id: 'A06', name: '层板', th: t, group: 'body', w: zoneW, h: Di, layer: i + 1,
-    holes: shelfGrid.holes.map((h) => ({ ...h, label: 'slot' })),
+    id: 'A06', name: '滑道框', th: t, group: 'body', w: zoneW, h: Di, outline: frameOutline, layer: i + 1, holes: frameHoles,
     fr: frame(X, Zc, [zoneX0, shelfTop[i], t]),
-    note: '圆孔漏水，兼作上层抽屉的滑道面'
+    note: '两条边条托住上层抽屉的四条支腿，中间敞开，水直接滴到下层'
   })));
 
-  // ---- Dividers: tabs under the lid carry both ends of the rain bars
-  const divNote = '上端耳孔承托雨淋管，与底板、前板、后板、层板端头粘接';
-  const tabHoles = (d) => barZ.map((z) => ({ ...circ(r1(z - t), r1(barY - t), d), label: d === holeL ? 'tabL' : 'tabR' }));
-  parts.push(part({ id: 'A07', name: '左立板', th: t, group: 'body', w: Di, h: hDiv, holes: tabHoles(holeL), fr: frame(Zc, Yc, [divL1, t, t]), note: divNote + '；耳孔内穿过弯头承口' }));
-  parts.push(part({ id: 'A08', name: '右立板', th: t, group: 'body', w: Di, h: hDiv, outline: outlineOf(Di, hDiv, drainNotch), notch: drainNotch, holes: tabHoles(holeR), fr: frame(Zc, Yc, [L - t - cw, t, t]), note: divNote + '；下沿开通水缺口，底板的水经此进右水槽' }));
+  // ---- Manifold chamber: one riser in, two rain bars out. Five sheets bonded against the
+  // inside of the left end wall, which closes its left side. Closed and full of water, so both
+  // bars are fed at the same pressure whatever the level of the box. The top sheet is sealed
+  // with silicone, not solvent, so the chamber can be opened and rinsed if silt ever builds up.
+  if (chamber) {
+    const c = chamber, y0 = c.y0, z0 = c.z0, zi = z0 + t, zs = z0 + c.wid - t;
+    const fit = round1(pipeOd + 0.5), cp = (o) => parts.push(part({ ...o, th: t, group: 'body', sub: 'chamber' }));
+    cp({ id: 'C01', name: '分水盒底板', w: c.len - t, h: c.wid, holes: [{ ...circ(r1(riser.x - t), r1(c.wid / 2), pipeOd + 1), label: 'criser' }], fr: frame(X, Zc, [t, y0 + t, z0]), note: '左沿和后沿靠在箱体左端板上；孔穿立管，立管上口与板面齐平' });
+    cp({ id: 'C02', name: '分水盒顶板', w: c.len - t, h: c.wid, holes: [], fr: frame(X, Zc, [t, y0 + c.hgt, z0]), note: '用中性硅酮胶封在四面上，不溶剂粘，日后可割开清洗' });
+    // front and back panels are two parts of one drawing
+    [[zs - t, '前'], [z0, '后']].forEach(([z, f]) => cp({ id: 'C03', name: '分水盒前后板', side: f, w: c.len - t, h: c.hgt - 2 * t, holes: [], fr: frame(X, Yc, [t, y0 + t, z]), note: '前、后各一块，同一张图' }));
+    cp({ id: 'C05', name: '分水盒右板', w: c.wid, h: c.hgt, holes: barZ.map((z) => ({ ...circ(r1(z - z0), r1(barY - y0), fit), label: 'cbar' })), fr: frame(Zc, Yc, [c.x1, y0, z0]), note: '两个孔穿两根雨淋管，雨淋管左端由这块板托住' });
+  }
+
+  // ---- Dividers. The right one runs up under the lid: its tab carries the right ends of the rain
+  // bars and its bottom edge has the drain notch. The left one only has a tab when a single bar
+  // is fed through it by an elbow; with two bars the chamber carries their left ends instead.
+  const divNote = '与底板、前板、后板、滑道框端头粘接';
+  const tabHoles = (d, lab) => barZ.map((z) => ({ ...circ(r1(z - t), r1(barY - t), d), label: lab }));
+  const leftTab = nBars === 1;
+  parts.push(part({
+    id: 'A07', name: '左立板', th: t, group: 'body', w: Di, h: leftTab ? hDiv : round1(z6 - t),
+    holes: leftTab ? tabHoles(holeL, 'tabL') : [], fr: frame(Zc, Yc, [divL1, t, t]),
+    note: divNote + (leftTab ? '；上端耳孔内穿过弯头承口' : '；上端到上层抽屉口为止，雨淋管左端由分水盒托住')
+  }));
+  parts.push(part({ id: 'A08', name: '右立板', th: t, group: 'body', w: Di, h: hDiv, outline: outlineOf(Di, hDiv, drainNotch), notch: drainNotch, holes: tabHoles(holeR, 'tabR'), fr: frame(Zc, Yc, [L - t - cw, t, t]), note: divNote + '；上端耳孔托住雨淋管右端，下沿的通水缺口让底板的水进右水槽' }));
 
   // ---- Lid (inset, flush top) and its four stops
   const lidW = Li - 2 * g, lidD = Di - 2 * g;
   const lidHole = circ(round1(lidW / 2), round1(lidD - 18), 25);
   parts.push(part({
-    id: 'A09', name: '顶盖', th: t, group: 'body', w: lidW, h: lidD, holes: [{ ...lidHole, label: 'lidgrip' }],
+    id: 'A09', name: '顶盖', th: t, group: 'body', w: lidW, h: lidD, holes: [{ ...lidHole, label: 'lidgrip' }, ...(p.vents === false ? [] : [0.2, 0.4, 0.6, 0.8].map((k) => ({ ...circ(round1(lidW * k), 12, 10), label: 'vent' })))],
     fr: frame(X, Zc, [t + g, H, t + g]), loose: true, note: '活动件，不粘接，落在四个限位块上'
   }));
   const stop = 12;
@@ -230,22 +262,22 @@ export function build(pIn) {
     // Side walls butt against the back face of the front panel; legs front and back, notch between.
     const sw = Dd - tt;
     const sideNotch = { x: legLen, w: round1(sw - 2 * legLen), h: legH };
+    // left and right side walls are two parts of one drawing
+    [['L', frame(Zc, Yc, [fx + tt, y0, zBack])], ['R', frame(Zc, Yc, [zoneX1 - g, y0, zBack])]].forEach(([side, fr]) => parts.push(T({
+      id: 'B03', name: '抽屉侧板', th: tt, w: sw, h: Hd, outline: outlineOf(sw, Hd, sideNotch), notch: sideNotch, holes: [], side,
+      fr, loose: true, note: '左右各一块，同一张图。下沿两端各留一条支腿，中间为腿口'
+    })));
     parts.push(T({
-      id: 'B03', name: '抽屉侧板', th: tt, w: sw, h: Hd, outline: outlineOf(sw, Hd, sideNotch), notch: sideNotch, holes: [],
-      fr: frame(Zc, Yc, [fx + tt, y0, zBack]), loose: true, mirror: [frame(Zc, Yc, [zoneX1 - g, y0, zBack])],
-      note: '下沿两端各留一条支腿，中间为腿口；两件同一张图'
-    }));
-    parts.push(T({
-      id: 'B04', name: '抽屉后板', th: tt, w: bw, h: round1(Hd - legH),
+      id: 'B04', name: '抽屉后板', th: tt, w: bw, h: round1(Hd - legH - p.airGap),
       holes: [], fr: frame(X, Yc, [fx + tt, y0 + legH, zBack]), loose: true,
-      note: '推到位时顶到后板内壁，即为抽屉的止位'
+      note: '比两侧侧板低一段，留出透气缝；推到位时顶到箱体后板内壁，即为抽屉的止位'
     }));
     trays.push({ i, yLo, yTop: yLo + o, inner: round1(Hd - legH - tt), Wd, Dd, Hd, openW: zoneW, openH: o });
   });
 
   // ---- Plumbing
   const pipeId = pipeOd - 4;
-  const bar = { x0: round1(riser.x + rb), x1: round1(L - t - 8), y: barY, zs: barZ, od: pipeOd };
+  const bar = { x0: chamber ? round1(chamber.x1 - t) : round1(riser.x + rb), x1: round1(L - t - 8), y: barY, zs: barZ, od: pipeOd };
   const holeD = 3.5;
   const perBar = Math.max(3, Math.round(0.7 * (pipeId * pipeId) / (holeD * holeD) / nBars));
   const nHoles = perBar * nBars;
@@ -264,8 +296,9 @@ export function build(pIn) {
   };
   const plumb = {
     nBars, socketOd, socketDepth, rb,
-    barLen: round1(bar.x1 - bar.x0 + socketDepth),
-    risers: barZ.map((z) => ({ x: riser.x, z, od: pipeOd })),
+    barLen: round1(bar.x1 - bar.x0 + (chamber ? t : socketDepth)),
+    elbows: nBars === 1 ? 1 : 0,
+    caps: nBars,
     down
   };
 
@@ -305,13 +338,37 @@ export function build(pIn) {
   if (barY + holeL / 2 > z7 - tabClear - 4) warn.push('立板耳孔上沿离耳顶不足 4 mm，请加高雨淋区');
   if (barY - holeL / 2 < z6 + 4) warn.push('立板耳孔下沿离上层抽屉上沿不足 4 mm，请加高雨淋区');
   if (nozzleHead > nozzleRoom - 8) warn.push(`喷口水头约 ${nozzleHead} mm，缸水面到箱底只有 ${nozzleRoom} mm，下水管会回灌进箱体，请加大喷口`);
-  if (nBars === 2 && barZ[1] - barZ[0] < 2 * socketOd + 2) warn.push('两条雨淋管间距偏小，弯头可能相碰，建议加宽箱体');
+  if (chamber && (chamber.z0 < t + 3 || chamber.z0 + chamber.wid > W - t - 3)) warn.push('箱体深度放不下分水盒，两条雨淋管改不了一转二：请加宽箱体，或雨淋管选单排');
+  if (chamber && chamber.hgt > Rz - 6) errors.push('雨淋区净高放不下分水盒，至少 46 mm');
+
+  // ---- Drawer structure under the media load. Wet ceramic rings at 0.75 kg/L are the heaviest
+  // media anyone is likely to use. The tray bottom is a plate on four bonded edges.
+  const trayIn0 = { w: Wd - 2 * tt, d: Dd - 2 * tt };
+  const mediaLoad = round1(trayIn0.w * trayIn0.d * p.mediaDepth * 0.75e-6);        // kg in one drawer
+  const Fn = mediaLoad * G, press = Fn / (trayIn0.w * trayIn0.d * 1e-6);           // N, Pa
+  const Eb = 3e9, tb = tt * 1e-3, bb = trayIn0.d * 1e-3, Db = Eb * tb ** 3 / (12 * (1 - 0.35 * 0.35));
+  const open = trayGrid.n * Math.PI * 9 / (trayIn0.w * trayIn0.d);                 // share of the bottom that is holes
+  const soft = 1 / (1 - 0.9 * open);                                               // perforation lowers stiffness
+  const Iw = (0.5 * trayIn0.d * (1 - open)) * tt ** 3 / 12;                        // mm^4, hand press case
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const struct = {
+    mediaLoad, legN: round1(Fn / 4),
+    defl: r2(press * bb ** 4 / (384 * Db) * soft * 1000),                         // mm, under the media
+    shearK: Math.round(Fn / (tt * 2 * (trayIn0.w + trayIn0.d)) * 1000),             // kPa on the bottom's bond line
+    edgeM: r2(press * bb ** 2 / (2 * tb ** 2) * soft / 1e6),                      // MPa at the bonded edge
+    pressDefl: r2(30 * (bb ** 3) / (48 * Eb * Iw * 1e-12) * 1000),                 // mm under a 30 N hand press
+    pressM: Math.round(30 * bb / 4 / (Iw * 1e-12 / tb) / 1e5) / 10,                // MPa under that press
+    creepM: 25                                                                    // MPa, creep threshold reported for cast acrylic
+  };
+
+  if (struct.pressM > struct.creepM) warn.push(`按 30 N 的手按力估算，${fmt(tt)} mm 抽屉底板应力约 ${fmt(struct.pressM)} MPa，超过浇铸亚克力约 25 MPa 的蠕变阈值，建议抽屉板加厚`);
 
   // ---- Volumes and masses
   const trayIn = { w: round1(Wd - 2 * tt), d: round1(Dd - 2 * tt), h: trays[0].inner };
   const bedVol = round1(trayIn.w * trayIn.d * p.mediaDepth / 1e6); // litres
   const acrylicKg = round1(parts.filter((q) => q.group === 'body').reduce((s, q) => s + q.mass, 0)
     + 3 * parts.filter((q) => q.group === 'tray' && q.layer === 0).reduce((s, q) => s + q.mass, 0));
+  const shelfGrid = { n: 0 };
   const mediaKg = round1(bedVol * 2 * 0.7 + bedVol * 0.06);
   const floodL = round1(Li * Di * ((overflow ? overflow.sill : z7) - t) / 1e6);
   // what the overflow slot passes before the water reaches the lid: weir flow at a head 6 mm short of it
@@ -322,12 +379,12 @@ export function build(pIn) {
     L, W, H: round1(H), t, tt, g, legH, legLen, Rz, cw, Di, Li, zoneX0, zoneX1, zoneW, railW,
     divL0, divL1, z1, z2, z3, z4, z5, z6, z7, hDiv, tabClear, openLo, shelfTop, Oh: p.Oh,
     Wd, Dd, Hd: p.Oh.map((o) => o - 2 * g), trayIn, riserHole, outletD: downOd, socketOd, socketDepth, rb,
-    shelfGrid, trayGrid, bar, barLen: round1(bar.x1 - bar.x0), rain, overflow, riser, outlet, plumb, down,
+    trayGrid, bar, barLen: round1(bar.x1 - bar.x0), rain, overflow, riser, outlet, plumb, down, chamber, struct, airGap: p.airGap,
     holeL, holeR, cableNotch, drainNotch, pipeOd, pipeId, nBars
   };
   return {
     p, dims, parts, trays,
-    checks: { flow, vPipe: r1(vPipe), ratio: Math.round(ratio * 100) / 100, headMm: round1(headMm), jetV: round1(jetV), outletLevel, film: round1(film), vNoz: r1(vNoz), nozzleHead, nozzleRoom, bedVol, acrylicKg, mediaKg, totalKg: round1(acrylicKg + mediaKg), floodL, ovCap },
+    checks: { flow, vPipe: r1(vPipe), ratio: Math.round(ratio * 100) / 100, headMm: round1(headMm), jetV: round1(jetV), outletLevel, film: round1(film), vNoz: r1(vNoz), nozzleHead, nozzleRoom, bedVol, acrylicKg, mediaKg, totalKg: round1(acrylicKg + mediaKg), floodL, ovCap, struct },
     errors, warn
   };
 }
@@ -362,6 +419,7 @@ export function explodeOffset(q, k) {
   if (q.id === 'A04') return [-70 * k, 0, 0];
   if (q.id === 'A05') return [70 * k, 0, 0];
   if (q.id === 'A09') return [0, 150 * k, 0];
+  if (q.sub === 'chamber') return [0, 70 * k, 0];
   if (q.id.startsWith('A10')) return [0, 80 * k, 0];
   if (q.group === 'tray') return [0, 14 * i * k, (100 + 70 * i) * k];
   return [0, 0, 0];
