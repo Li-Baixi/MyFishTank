@@ -26,17 +26,19 @@ export const DEFAULTS = {
   backDrop: 2,   // the tray back wall stops this far below its rim: the full width crest of a flooded tray
   ovDrop: 10,    // centres of the row of overflow holes under that edge, below the rim
   recess: 20,    // depth of the finger recess between a drawer front and its splash wall
-  sill: 26,       // solid strip of the front wall under the bottom drawer: keeps floor water off its gaps
-  standH: 15,     // emergency overflow stubs in the right channel: water spills into them if the down pipe blocks
+  sill: 75,       // solid front wall under the bottom drawer; leaves a 70 mm deep lower bio chamber
+  outletStandH: 35, // normal return standpipe sets the lower chamber water level
+  standH: 55,     // two independent emergency overflow standpipes return water if the main drain blocks
   Oh: [62, 62, 62], // opening heights of the three layers: equal, so the three drawers are one drawing
   Rz: 48,        // rain zone clear height above the top tray
   pipeOd: 25,    // rain bar / riser pipe outside diameter (20, 25, 32)
-  bars: 2,       // rain bars: 1 down the middle, or 2 side by side
+  bars: 1,       // one bar is simpler to plumb and bond; select 2 only if more even spread is needed
   downOd: 32,    // down pipe outside diameter (DN20 = 25, DN25 = 32)
-  nozzleId: 24,  // bore of the bottom-blowing nozzle at the end of the down pipe
-  flow: 600,     // pump flow rate, litres per hour
+  nozzleId: 28,  // near-full-bore return; orient toward glass or along the bottom for a gentle current
+  flow: 400,     // measured flow entering the filter at the installed pump head, litres per hour
   mediaDepth: 30,  // media bed depth in a tray, for the volume figures: it stays below the overflow holes
-  tankL: 450, tankD: 350, tankH: 500, tankWater: 460, // context only
+  sumpMediaDepth: 25, // removable lower bio-media basket depth; must stay below the normal waterline
+  tankL: 450, tankD: 350, tankH: 500, tankWater: 460, tankVolumeL: 65, // aquarium context and net water volume
   color: 'clear' // acrylic look for the preview: clear | black | white
 };
 
@@ -91,6 +93,29 @@ function part(o) {
 export function build(pIn) {
   const p = { ...DEFAULTS, ...pIn, Oh: [...(pIn.Oh || DEFAULTS.Oh)] };
   const { L, W, t, tt, g, legH, legLen, Rz, pipeOd, flow, downOd, nozzleId, tankH, tankWater } = p;
+  const errors = [];
+  const warn = [];
+  const bounds = {
+    L: [300, 1200], W: [150, 200], t: [5, 8], tt: [3, 5], flow: [100, 3000],
+    Rz: [36, 120], legH: [4, 20], mediaDepth: [10, 120], sumpMediaDepth: [10, 50], nozzleId: [10, 60],
+    sill: [60, 100], outletStandH: [20, 50], standH: [30, 65],
+    tankL: [200, 2000], tankD: [150, 2000], tankH: [200, 2000],
+    tankWater: [10, 1990], tankVolumeL: [1, 10000]
+  };
+  Object.entries(bounds).forEach(([key, [min, max]]) => {
+    if (!Number.isFinite(p[key]) || p[key] < min || p[key] > max) errors.push(`${key} 参数需在 ${min}–${max} 范围内`);
+  });
+  p.Oh.forEach((o, i) => { if (!Number.isFinite(o) || o < 30 || o > 140) errors.push(`第 ${i + 1} 层开口高需在 30–140 mm 范围内`); });
+  if (![150, 180, 200].includes(W)) errors.push('箱体深度只能选 150、180 或 200 mm');
+  if (![5, 8].includes(t)) errors.push('箱体板厚只能选 5 或 8 mm');
+  if (![3, 4, 5].includes(tt)) errors.push('抽屉板厚只能选 3、4 或 5 mm');
+  if (![20, 25, 32].includes(p.pipeOd)) errors.push('雨淋管外径只能选 20、25 或 32 mm');
+  if (![25, 32, 40].includes(downOd)) errors.push('下水管外径只能选 25、32 或 40 mm');
+  if (![1, 2].includes(p.bars)) errors.push('雨淋管只能选单排或双排');
+  if (p.standH <= p.outletStandH + 5) errors.push('应急溢流管口需至少高于正常回水立管 5 mm');
+  if (!(tankWater < tankH)) errors.push('鱼缸水位必须低于鱼缸内高');
+  if (Math.abs(L - p.tankL) > 2) warn.push(`过滤盒长 ${L} mm 与鱼缸外长 ${p.tankL} mm 不一致；下单前确认承托方式和悬挑`);
+  if (W > p.tankD) warn.push(`过滤盒深 ${W} mm 大于鱼缸外深 ${p.tankD} mm；确认没有悬空边和点载荷`);
   const nBars = p.bars === 1 ? 1 : 2;
   const cw = p.cw || Math.max(pipeOd + 11, downOd + 6);   // end channel: the elbow socket, and 3 mm of floor left around the down pipe holes
   const socketOd = pipeOd + 6.5;             // PVC socket outside diameter
@@ -143,8 +168,6 @@ export function build(pIn) {
   const standOff = downOd + 8;               // far enough from the down pipe hole to leave a web
   const stands = [-standOff, standOff].map((dz) => round1(W / 2 + dz));
 
-  const errors = [];
-  const warn = [];
   p.Oh.forEach((o, i) => {
     if (o - p.topClear - legH - tt < 20) errors.push(`第 ${i + 1} 层开口高度太小：内腔净高需不小于 20 mm`);
   });
@@ -335,6 +358,7 @@ export function build(pIn) {
   const downId = downOd - 4;
   const down = {
     x: outlet.x, z: outlet.z, od: downOd, id: downId, nozzleId,
+    standH: p.outletStandH,
     yRun: -(tankH - 36),      // axis of the horizontal run, 36 mm above the tank bottom
     run: 120,                 // length of the horizontal run
     yElbow: barY
@@ -351,22 +375,22 @@ export function build(pIn) {
   const pumpY = -(tankH - 70), pumpZ = pumpY - 32;
   const skX = riser.x + 20, skZ = outlet.z + 96, surf = -(tankH - tankWater);
   const cm = (mm) => Math.ceil(mm / 50) * 5;
-  const riserTopY = chamber ? chamber.y0 + t : barY - rb, downLen = -(down.yRun + rb) + socketDepth;
+  const riserTopY = chamber ? chamber.y0 + t : barY - rb, downLen = t + p.outletStandH - (down.yRun + rb) + socketDepth;
   const skLen = surf + 6 - pumpZ;
   const skOd = 20;                           // the skimmer branch at the pump intake: 20 is the common size
   const fittings = [
-    { n: 1, kind: 'fit', key: 'pump', name: '水泵', spec: `约 ${flow} L/h`, qty: 1, where: '缸内左后角，箱体左管槽下方', note: `扬程按缸高加箱高再留 0.3 m 选；流量不要超过 ${flow} L/h`, buy: '潜水泵', at: [riser.x + 20, pumpZ, riser.z] },
+    { n: 1, kind: 'fit', key: 'pump', name: '水泵', spec: `装机目标 ${flow} L/h`, qty: 1, where: '缸内左后角，箱体左管槽下方', note: `从鱼缸水面到雨淋管的静扬程约 ${round1(barY + tankH - tankWater)} mm；按泵曲线计入管损后选型，装好后实测调到目标流量`, buy: '潜水泵', at: [riser.x + 20, pumpZ, riser.z] },
     { n: 2, kind: 'pipe', key: 'riser', name: '立管', spec: `外径 ${pipeOd}，约 ${cm(riserTopY - pumpY)} cm`, qty: 1, where: '水泵转接头上面，到分水盒底板', note: '装好后按实际长度截取' + (chamber ? '；上口穿过分水盒底板，与板面齐平，管边一圈在盒内用中性硅酮胶封严' : ''), buy: `直管 外径 ${pipeOd}，1 米`, at: [riser.x, (pumpY + riserTopY) / 2, riser.z] },
     chamber
       ? { n: 3, kind: 'made', key: 'chamber', name: '分水盒', spec: '亚克力 5 块板', qty: 1, where: '箱体左端内侧，雨淋区', note: '随箱体由厂家加工，不用另买；顶板用中性硅酮胶封', buy: '', at: [chamber.x0 + chamber.len / 2, chamber.y0 + chamber.hgt / 2, chamber.z0 + chamber.wid / 2] }
       : { n: 3, kind: 'fit', key: 'elbowUp', name: '弯头（上水）', spec: `90°，内径 ${pipeOd}`, qty: 1, where: '立管上端，转向雨淋管', note: `承口外径不超过 ${socketOd} mm，立板耳孔按它留`, buy: `90度弯头 内径 ${pipeOd}`, at: [riser.x + rb / 2, barY - rb / 2, riser.z] },
     { n: 4, kind: 'pipe', key: 'bar', name: '雨淋管', spec: `外径 ${pipeOd}，长 ${plumb.barLen} mm，每根 ${rain.perBar} 个 Ø${rain.holeD} 孔`, qty: nBars, where: nBars === 2 ? '雨淋区，前后各一根' : '雨淋区，居中一根', note: '按钻孔图在管子最低点钻孔' + (chamber ? '；左端插进分水盒，右端穿进右立板的耳孔' : '；右端穿进右立板的耳孔'), buy: `直管 外径 ${pipeOd}，1 米`, at: [bar.x0 + (bar.x1 - bar.x0) * 0.6, barY, barZ[barZ.length - 1]] },
     { n: 5, kind: 'fit', key: 'cap', name: '管堵', spec: `内径 ${pipeOd}（插外径 ${pipeOd} 的管）`, qty: nBars, where: '雨淋管右端，右水槽内', note: '封住管尾，不让水从管尾直接流进右水槽', buy: `堵头 内径 ${pipeOd}`, at: [bar.x1 - 4, barY, barZ[barZ.length - 1]] },
-    { n: 6, kind: 'pipe', key: 'down', name: '下水管', spec: `外径 ${downOd}，约 ${cm(downLen)} cm`, qty: 1, where: '底板右端的下水管孔，向下到缸底附近', note: '上口与箱体底板的上表面齐平，管边的缝用中性硅酮胶封严；下端插进弯头', buy: `直管 外径 ${downOd}，1 米`, at: [down.x, down.yRun / 2, down.z] },
+    { n: 6, kind: 'pipe', key: 'down', name: '主回水管（含正常立管）', spec: `外径 ${downOd}，上口高 ${p.outletStandH} mm`, qty: 1, where: '底板右端下水孔，向下到缸底附近', note: `同一根管穿过底板并向上延伸 ${p.outletStandH} mm，开口边缘设定底仓正常水位；管边与底板间用中性硅酮胶封严，下端插进弯头`, buy: `直管 外径 ${downOd}，1 米`, at: [down.x, (t + p.outletStandH + down.yRun) / 2, down.z] },
     { n: 7, kind: 'fit', key: 'elbowDown', name: '弯头（下水）', spec: `90°，内径 ${downOd}`, qty: 1, where: '下水管下端，转向水泵一侧', note: '先用它摆出贴底那一段的方向，再量再锯', buy: `90度弯头 内径 ${downOd}`, at: [down.x - rb / 2, down.yRun + rb / 2, down.z] },
     { n: 8, kind: 'pipe', key: 'run', name: '水平段', spec: `外径 ${downOd}，约 ${Math.ceil((down.run + socketDepth) / 5) * 5} mm`, qty: 1, where: '弯头之后，贴着缸底', note: '用下水管同一根料裁', buy: `用外径 ${downOd} 直管的余料裁`, at: [down.x - rb - down.run / 2, down.yRun, down.z] },
     { n: 9, kind: 'fit', key: 'nozzle', name: '喷口', spec: `堵头 内径 ${downOd}，正中钻 Ø${nozzleId} 孔`, qty: 1, where: '水平段末端', note: '买 2 个，钻坏 1 个还有备用。装在水平段末端，孔朝向水泵', buy: `堵头 内径 ${downOd}`, at: [down.x - rb - down.run - 6, down.yRun, down.z] },
-    ...stands.map((z, k) => ({ n: 10, kind: 'pipe', key: 'stand', name: '溢流短管', spec: `外径 ${downOd}，长 ${p.standH + t} mm`, qty: k === 0 ? 2 : 0, where: '右水槽底板上，下水管孔两侧', note: `管口高出底板上表面 ${p.standH} mm；下端顶到孔底，所以长度要加上底板的 ${t} mm。孔里涂中性硅酮胶；` + '下水管堵住时水从这两段管口溢回缸里', buy: '用下水管余料，不用另买', at: [outlet.x, p.standH / 2, z] })),
+    ...stands.map((z, k) => ({ n: 10, kind: 'pipe', key: 'stand', name: '应急溢流管', spec: `外径 ${downOd}，长 ${p.standH + t} mm`, qty: k === 0 ? 2 : 0, where: '右水槽底板上，主回水管两侧', note: `管口高出底板上表面 ${p.standH} mm；下端顶到孔底，所以长度要加上底板的 ${t} mm。孔里涂中性硅酮胶；主回水堵塞时这两路各自回缸`, buy: '用下水管余料，不用另买', at: [outlet.x, p.standH / 2, z] })),
     // optional: the surface skimmer branch, inside the tank. Its size follows the pump intake.
     { n: 11, kind: 'fit', key: 'skTee', name: '进水三通', spec: `内径 ${skOd}`, qty: 1, where: '水泵进水口', note: '除油膜分支，可选。规格按水泵进水口定', buy: `三通 内径 ${skOd}`, opt: true, at: [skX, pumpZ, skZ] },
     { n: 12, kind: 'fit', key: 'skValve', name: '微调阀', spec: `内径 ${skOd}`, qty: 1, where: '下进水一路', note: '关小它，水改从水面进。微调阀只能调小，关不死', buy: `微调阀 内径 ${skOd}`, opt: true, at: [skX + 44, pumpZ, skZ] },
@@ -377,7 +401,8 @@ export function build(pIn) {
     { n: 17, kind: 'cons', key: 'seal', name: '中性硅酮胶', spec: '一支', qty: 1, where: '分水盒顶板；立管与分水盒底板、雨淋管与分水盒右板、下水管和溢流短管与箱体底板之间的缝', note: '管件店里通常没有，五金店或鱼店买；不要用酸性胶', buy: '中性硅酮密封胶' },
     { n: 18, kind: 'cons', key: 'pad', name: '垫块', spec: '厚约 8 mm', qty: 4, where: '箱底四角', note: '给走线的电线留出高度', buy: '橡胶垫块或亚克力余料' },
     { n: 19, kind: 'fit', key: 'pumpLink', name: '水泵转接头', spec: `直通 内径 ${pipeOd}，加宝塔转接 ${pipeOd} 转软管`, qty: 1, where: '水泵出水口与立管下端之间', note: '水泵出水口多是软管接头：先量它接的软管内径（常见 12 或 16 mm），按这个选宝塔转接头。中间接一小段软管，立管的位置就不受水泵位置影响', buy: `直通 内径 ${pipeOd}，加宝塔转接 ${pipeOd}×软管内径` },
-    { n: 20, kind: 'cons', key: 'sucker', name: '管夹吸盘', spec: `${pipeOd}mm 和 ${downOd}mm 各一包，4 个装`, qty: 2, where: '立管 1 个，下水管 2 个', note: '把管子吸在缸后玻璃上：立管要正对底板的立管孔，喷口要一直对着水泵', buy: `吸盘 4 个装，${pipeOd}mm 和 ${downOd}mm` }
+    { n: 20, kind: 'cons', key: 'sucker', name: '管夹吸盘', spec: `${pipeOd}mm 和 ${downOd}mm 各一包，4 个装`, qty: 2, where: '立管 1 个，下水管 2 个', note: '把管子吸在缸后玻璃上；回水口对着玻璃或缸底缓流，避免直冲鱼体', buy: `吸盘 4 个装，${pipeOd}mm 和 ${downOd}mm` },
+    { n: 21, kind: 'cons', key: 'sumpBasket', name: '底仓生化网篮', spec: `约 ${fmt(zoneW - 24)} × ${fmt(Dd - 2 * tt - 8)} × ${p.sumpMediaDepth} mm`, qty: 1, where: '最低层抽屉下方，底部湿式培菌仓', note: `装松散生化滤材，篮高 ${p.sumpMediaDepth} mm；四周留过水缝，不能盖住右侧回水管与两根应急溢流管；提篮后可吸走沉积粪便`, buy: '可提拉的塑料滤材篮或打孔篮' }
   ];
   plumb.fittings = fittings;
   plumb.pump = { x: riser.x + 20, yTop: pumpY, z: riser.z };
@@ -392,12 +417,9 @@ export function build(pIn) {
 
   // Level in the right channel at this flow, over the single down pipe inlet. Below the bore
   // it acts as a weir, above it as an orifice; solve by bisection on the weir curve (the cautious one).
-  const Lw = Math.PI * downId * 1e-3, Ao = Math.PI * (downId * 1e-3) ** 2 / 4;
-  const weirQ = (hm) => (2 / 3) * 0.6 * Math.sqrt(2 * G) * Lw * (hm / 1000) ** 1.5;
-  const orfQ = (hm) => 0.6 * Ao * Math.sqrt(2 * G * hm / 1000);
-  let lo = 0, hi = 200;
-  for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2; if (weirQ(m) < Q && orfQ(m) < Q) lo = m; else hi = m; }
-  const outletLevel = round1((lo + hi) / 2);
+  const Lw = Math.PI * downId * 1e-3;
+  const outletHead = (Q / ((2 / 3) * 0.6 * Math.sqrt(2 * G) * Lw)) ** (2 / 3) * 1000;
+  const outletLevel = round1(p.outletStandH + outletHead);
   const floorClear = p.sill - t;              // floor top to the underside of the lowest slide frame
 
   // If the down pipe blocks, the two stubs take the whole flow: level = stub height + weir head.
@@ -407,19 +429,24 @@ export function build(pIn) {
   // Nozzle at the tank bottom: its head loss must fit between the tank water line and the box floor.
   const vNoz = Q / (Math.PI * (nozzleId * 1e-3) ** 2 / 4);
   const nozzleHead = round1(3.5 * vNoz * vNoz / (2 * G) * 1000);
-  const nozzleRoom = round1((tankH - tankWater) - t);
+  const nozzleRoom = round1((tankH - tankWater) + t + outletLevel); // sump surface to the aquarium free surface
 
   // Film depth on the floor at the far end of the bottom tray: laminar sheet flow toward the
   // outlet, water arriving uniformly over the tray footprint.
   const Lf = (zoneW - 2 * g - 2 * tt) * 1e-3;
   const iRate = Q / (Lf * (Dd - 2 * tt) * 1e-3);   // m/s per m^2 of floor
   const film = (6 * 1e-3 * iRate / (1000 * G) * Lf * Lf) ** 0.25 * 1000; // mm
+  const sumpArea = (zoneW + cw) * Math.max(0, Di - 2 * t);
+  const sumpWaterL = round1(sumpArea * outletLevel / 1e6);
+  const sumpEmergencyL = round1(sumpArea * failLevel / 1e6);
+  const sumpBasketW = Math.max(0, zoneW - 24), sumpBasketD = Math.max(0, Dd - 2 * tt - 8);
+  const sumpMediaVol = round1(sumpBasketW * sumpBasketD * p.sumpMediaDepth / 1e6);
 
   if (ratio > 0.95) warn.push('雨淋管孔总面积偏大，沿程出水会不均，建议加大管径或减少孔数');
   if (vPipe > 0.6) warn.push(`雨淋管内流速 ${vPipe.toFixed(2)} m/s 偏高，建议用大一档管径`);
   if (stands.some((z) => z - downOd / 2 < t + 1 || z + downOd / 2 > W - t - 1)) errors.push('箱体深度放不下下水管孔和两个溢流孔：请加宽箱体，或换小一号下水管');
-  if (outletLevel > p.standH + 0.5) warn.push(`按所填流量，右水槽正常通水时水位约 ${outletLevel} mm，已高过溢流短管的管口 ${p.standH} mm，一部分水会从短管直接回缸，不经过吹底喷口：可把短管加高，或调小流量`);
-  if (failLevel > p.sill - 3) warn.push(`下水管堵住时右水槽水位约 ${failLevel} mm，挡水沿只有 ${p.sill} mm，水会从最下层抽屉的缝里渗出来：请加高挡水沿或换小泵`);
+  if (outletLevel > p.standH + 0.5) warn.push(`正常水位 ${outletLevel} mm 已高过应急溢流管口 ${p.standH} mm；部分水会走应急回水，需加高应急管口或降低实测流量`);
+  if (failLevel > floorClear - 3) warn.push(`主回水堵住时应急水位约 ${failLevel} mm，已接近最低滑道框下沿 ${floorClear} mm；加高挡水沿或降低实测流量，并做实物堵塞试验`);
   if (outletLevel > p.sill - 4) warn.push(`右水槽水位约 ${outletLevel} mm，接近挡水沿 ${p.sill} mm`);
   if (p.gT < 10) warn.push('抠手缝不到 10 mm，手指伸不进去');
   // A drawer whose bottom is fully clogged: the whole flow leaves through its overflow holes. Up
@@ -434,11 +461,13 @@ export function build(pIn) {
   };
   const trayFlood = floodBelow(nOv), trayFloodHalf = floodBelow(Math.floor(nOv / 2));
   if (trayFlood < 3) warn.push(`抽屉底完全堵死时，按所填流量抽屉里的水会涨到离上沿 ${trayFlood} mm，太贴近抠手缝：请加高开口或换小泵`);
-  if (trayFloodHalf < 0) warn.push('后板溢流孔有一半被滤材挡住时，按所填流量水会漫过抽屉上沿：滤材少放一些，或换小泵');
+  if (trayFloodHalf < 0) warn.push('后板溢流孔有一半被滤材挡住时，按所填流量水会漫过抽屉上沿：滤材少放一些，或降低实测流量');
+  else if (trayFloodHalf < 5) warn.push(`后板溢流孔有一半被挡时，水位只比抽屉上沿低 ${trayFloodHalf} mm；余量很小，需降低实测流量或通过实物堵塞试验确认`);
   // and should water ever go over a drawer's rim, the drains of its finger recess must take it
   const drainCap = Math.round(0.6 * nDrain * Math.PI * (drainD * 1e-3) ** 2 / 4 * Math.sqrt(2 * G * Math.max(0, trays[trays.length - 1].inner - 4) * 1e-3) * 3.6e6);
   if (drainCap < flow) warn.push(`抽屉抠手位里的排水孔最多排 ${drainCap} L/h，小于水泵流量：请加多排水孔`);
-  if (outletLevel > floorClear - 3) warn.push(`右水槽水位约 ${outletLevel} mm，接近最下层滑道框的下沿（底板上方 ${floorClear} mm），建议加高挡水沿或加大下水管`);
+  if (outletLevel > floorClear - 3) warn.push(`底仓正常水位约 ${outletLevel} mm，接近最低滑道框下沿（底板上方 ${floorClear} mm），请降低水位或加高滑道框`);
+  if (p.sumpMediaDepth > outletLevel - 5) warn.push(`底仓网篮滤材高 ${p.sumpMediaDepth} mm，正常水面仅高出 ${round1(outletLevel - p.sumpMediaDepth)} mm；请降低滤材层或提高正常水位`);
   if (film > floorClear - 3) warn.push(`底板远端水膜约 ${film.toFixed(1)} mm，接近最下层滑道框的下沿，建议加高挡水沿`);
   if (barY - socketOd / 2 - z6 < 8) warn.push('弯头承口距上层抽屉上沿不足 8 mm，请加高雨淋区');
   if (z7 - (barY + socketOd / 2) < 5) warn.push('弯头承口距顶盖不足 5 mm，请加高雨淋区');
@@ -464,21 +493,19 @@ export function build(pIn) {
     shearK: Math.round(Fn / (tt * 2 * (trayIn0.w + trayIn0.d)) * 1000),             // kPa on the bottom's bond line
     edgeM: r2(press * bb ** 2 / (2 * tb ** 2) * soft / 1e6),                      // MPa at the bonded edge
     pressDefl: r2(30 * (bb ** 3) / (48 * Eb * Iw * 1e-12) * 1000),                 // mm under a 30 N hand press
-    pressM: Math.round(30 * bb / 4 / (Iw * 1e-12 / tb) / 1e5) / 10,                // MPa under that press
-    creepM: 25                                                                    // MPa, creep threshold reported for cast acrylic
+    pressM: Math.round(30 * bb / 4 / (Iw * 1e-12 / tb) / 1e5) / 10                 // MPa under that press; screening estimate only
   };
-
-  if (struct.pressM > struct.creepM) warn.push(`按 30 N 的手按力估算，${fmt(tt)} mm 抽屉底板应力约 ${fmt(struct.pressM)} MPa，超过浇铸亚克力约 25 MPa 的蠕变阈值，建议抽屉板加厚`);
 
   // ---- Volumes and masses
   const trayIn = { w: bw, d: mediaD, h: trays[trays.length - 1].inner };
   const bedVol = round1(trayIn.w * trayIn.d * p.mediaDepth / 1e6); // litres
   const acrylicKg = round1(parts.filter((q) => q.group === 'body').reduce((s, q) => s + q.mass, 0)
     + 3 * parts.filter((q) => q.group === 'tray' && q.layer === 0).reduce((s, q) => s + q.mass, 0));
-  const mediaKg = round1(bedVol * 2 * 0.7 + bedVol * 0.06);
-
+  const mediaKg = round1(bedVol * 2 * 0.7 + bedVol * 0.06 + sumpMediaVol * 0.7);
+  const turnover = round1(flow / p.tankVolumeL);
+  const staticLiftMm = round1(barY + tankH - tankWater);
   const dims = {
-    L, W, H: round1(H), t, tt, g, gB: p.gB, topClear: p.topClear, fitC, sill: p.sill, floorClear, standH: p.standH, stubLen: p.standH + t, stands, failLevel, yLeg: trays.map((tr) => tr.yLeg), yFront: trays.map((tr) => tr.yFront), legH, legLen, Rz, cw, Di, Li, zoneX0, zoneX1, zoneW, railW,
+    L, W, H: round1(H), t, tt, g, gB: p.gB, topClear: p.topClear, fitC, sill: p.sill, floorClear, outletStandH: p.outletStandH, standH: p.standH, stubLen: p.standH + t, stands, failLevel, sumpBasketW, sumpBasketD, sumpMediaVol, sumpArea, yLeg: trays.map((tr) => tr.yLeg), yFront: trays.map((tr) => tr.yFront), legH, legLen, Rz, cw, Di, Li, zoneX0, zoneX1, zoneW, railW,
     divL0, divL1, z1, z2, z3, z4, z5, z6, z7, hDiv, tabClear, openLo, shelfTop, Oh: p.Oh,
     Wd, Dd, Hd: trays.map((tr) => tr.Hd), Hs: trays.map((tr) => tr.Hs), rim: trays.map((tr) => tr.rim), ov: trays.map((tr) => tr.ov), legs: trays.map((tr) => tr.leg), trayIn, riserHole, outletD: downOd, outletHole: outHole, socketOd, socketDepth, rb,
     trayGrid, bar, barLen: round1(bar.x1 - bar.x0), rain, riser, outlet, plumb, down, chamber, struct, gT: p.gT, backDrop: p.backDrop, ovDrop: p.ovDrop, ovD, nOv, nDrain, recess: p.recess,
@@ -486,7 +513,7 @@ export function build(pIn) {
   };
   return {
     p, dims, parts, trays,
-    checks: { flow, vPipe: r1(vPipe), ratio: Math.round(ratio * 100) / 100, headMm: round1(headMm), jetV: round1(jetV), outletLevel, film: round1(film), vNoz: r1(vNoz), nozzleHead, nozzleRoom, bedVol, acrylicKg, mediaKg, totalKg: round1(acrylicKg + mediaKg), trayFlood, trayFloodHalf, drainCap, struct },
+    checks: { flow, turnover, staticLiftMm, vPipe: r1(vPipe), ratio: Math.round(ratio * 100) / 100, headMm: round1(headMm), jetV: round1(jetV), outletLevel, failLevel, failClear: round1(floorClear - failLevel), sumpWaterL, sumpEmergencyL, sumpMediaVol, film: round1(film), vNoz: r1(vNoz), nozzleHead, nozzleRoom, bedVol, acrylicKg, mediaKg, totalKg: round1(acrylicKg + mediaKg), trayFlood, trayFloodHalf, drainCap, struct },
     errors, warn
   };
 }
@@ -547,3 +574,4 @@ export function parse(hash) {
   });
   return o;
 }
+
