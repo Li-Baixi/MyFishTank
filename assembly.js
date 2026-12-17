@@ -9,7 +9,7 @@ import { fmt, explodeOffset, uniqueParts, pid } from './model.js';
 const wp = (q, u, v, n, fr) => { const f = fr || q.fr; return [0, 1, 2].map((i) => f.origin[i] + u * f.U[i] + v * f.V[i] + n * f.N[i]); };
 const poly = (pts, X, Y) => pts.map((p, i) => `${i ? 'L' : 'M'}${r(X(p))} ${r(Y(p))}`).join(' ') + 'Z';
 function SheetTs(w, h) { return new Sheet(w, h, 14); }
-const STACK = (d) => [d.t, d.Oh[0], d.t, d.Oh[1], d.t, d.Oh[2], d.Rz, d.t];
+const STACK = (d) => [d.t + d.sill, d.Oh[0], d.t, d.Oh[1], d.t, d.Oh[2], d.Rz, d.t];
 const part = (D, id) => D.parts.find((q) => q.id === id);
 
 // Bounding box of a placed part, with its explode travel.
@@ -40,6 +40,13 @@ export function sideSection(D, opt = {}) {
   const X = (z) => padL + z * s, Y = (y) => padT + (d.H - y) * s;
   const xL = X(0), xR = X(d.W), yB = Y(0), yT = Y(d.H);
 
+  // The lower compartment stays flooded at the normal standpipe level; the lift-out basket
+  // holds biological media without occupying the separate right-hand drain channel.
+  sh.rect(X(d.t), Y(d.t + D.checks.outletLevel), (d.W - 2 * d.t) * s, D.checks.outletLevel * s, 'water');
+  const basketZ0 = (d.W - d.sumpBasketD) / 2;
+  sh.rect(X(basketZ0), Y(d.t + D.p.sumpMediaDepth), d.sumpBasketD * s, D.p.sumpMediaDepth * s, 'basket');
+  for (let k = 1; k < 6; k++) sh.line(X(basketZ0 + d.sumpBasketD * k / 6), Y(d.t), X(basketZ0 + d.sumpBasketD * k / 6), Y(d.t + D.p.sumpMediaDepth), 'dash');
+
   D.parts.forEach((q) => {
     const b = box(q);
     if (!(xc > b.lo[0] + 1e-6 && xc < b.hi[0] - 1e-6)) return;
@@ -54,7 +61,8 @@ export function sideSection(D, opt = {}) {
   const rd = part(D, 'A08');
   sh.path(poly(rd.outline.map((p) => wp(rd, p[0], p[1], 0)), (w) => X(w[2]), (w) => Y(w[1])), 'hl');
   rd.holes.forEach((h) => sh.circle(X(h.x + d.t), Y(h.y + d.t), h.d / 2 * s, 'hl'));
-  // seen behind the cut: the two overflow stubs in the right channel, and the water line on the floor
+  // The main return standpipe sets the running level; two higher independent stubs are the backup.
+  sh.rect(X(d.W / 2 - d.outletD / 2), Y(d.t + d.outletStandH), d.outletD * s, d.outletStandH * s, 'pipe', 'var(--d-fill)');
   d.stands.forEach((z) => sh.rect(X(z - d.outletD / 2), Y(d.t + d.standH), d.outletD * s, d.standH * s, 'hl'));
   sh.line(X(d.t), Y(d.t + D.checks.outletLevel), X(d.W - d.t), Y(d.t + D.checks.outletLevel), 'dash');
   // rain bars in cross section
@@ -80,8 +88,10 @@ export function sideSection(D, opt = {}) {
   tag(d.W - d.Dd / 2, d.shelfTop[1] - d.t / 2, '滑道框 3 只：托住支腿，中间敞开');
   tag(d.W - d.Dd + d.tt / 2, d.ov[1], `后板溢流孔 Ø${d.ovD}：抽屉堵水时从这里翻进箱内`);
   tag(d.W - d.tt - d.recess - d.tt / 2, D.trays[1].yBot + d.tt + (d.rim[1] - D.trays[1].yBot - d.tt) * 0.62, '挡水板：上沿与侧板齐平，水到不了抠手缝');
-  tag(d.W - d.t / 2, (d.t + d.openLo[0]) / 2, `挡水沿 ${fmt(d.sill)}：底板积水到不了抽屉的缝`);
-  tag(d.stands[d.stands.length - 1], d.t + d.standH / 2, '溢流短管 2 段：下水管堵住时回缸');
+  tag(d.W - d.t / 2, (d.t + d.openLo[0]) / 2, `挡水沿 ${fmt(d.sill)}：保护底仓，不让水从前缝流出`);
+  tag(d.W / 2, d.t + d.outletStandH / 2, `主回水立管口 ${fmt(d.outletStandH)} mm：设定底仓水位`);
+  tag(d.stands[d.stands.length - 1], d.t + d.standH / 2, `应急管 2 根，管口 ${fmt(d.standH)} mm：主回水堵塞时回缸`);
+  tag((d.W - d.sumpBasketD) / 2 + 18, d.t + D.p.sumpMediaDepth / 2, `可提生化网篮 ${fmt(D.p.sumpMediaDepth)} mm；下方湿仓便于吸除沉积物`);
   tag(d.drainNotch.x + d.t + d.drainNotch.w / 2, d.t + d.drainNotch.h, '通水缺口：底板的水进右水槽');
   notes.forEach((t, k) => sh.text(xR + 24, yT + 14 + k * 26, k + 1 + '  ' + t, 'lb', 'start'));
   const lab = (z, yy, tx, ty, t, anchor = 'start') => sh.leader(X(z), Y(yy), tx, ty, t, anchor);
@@ -92,7 +102,7 @@ export function sideSection(D, opt = {}) {
   lab(zLeg, d.yLeg[0] + d.legH / 2, xL - 12, yB + 26, '支腿', 'end');
   lab(d.W - d.Dd + 40, d.yLeg[0] + d.legH + d.tt / 2, xL - 12, yB + 50, '抽屉底板', 'end');
   sh.text(xR + 24, yB - 40, `支腿高 ${fmt(d.legH)} mm：抽屉底板下面的间隙`, 'lb', 'start');
-  sh.text(xR + 24, yB - 16, `底板积水约 ${fmt(D.checks.outletLevel)} mm（虚线）`, 'lb', 'start');
+  sh.text(xR + 24, yB - 16, `底仓正常水深约 ${fmt(D.checks.outletLevel)} mm（虚线）`, 'lb', 'start');
   return sh.svg('侧剖面');
 }
 
@@ -159,7 +169,7 @@ export function frontElevation(D, opt = {}) {
   const X = (x) => padL + x * s, Y = (y) => padT + (d.H - y) * s;
   const xL = X(0), xR = X(d.L), yB = Y(0), yT = Y(d.H);
   sh.rect(xL, yT, d.L * s, d.H * s, 'ol', 'var(--d-fill)');
-  const names = ['下层：滤材', '中层：滤材', '上层：过滤棉'];
+  const names = ['下层：生化滤材', '中层：生化滤材', '上层：粗海绵/薄过滤棉'];
   d.openLo.forEach((y0, i) => {
     sh.rect(X(d.zoneX0), Y(y0 + d.Oh[i]), d.zoneW * s, d.Oh[i] * s, 'hl');
     sh.rect(X(d.zoneX0 + d.g), Y(y0 + d.Oh[i]), (d.zoneW - 2 * d.g) * s, d.gT * s, 'hl', 'var(--d-fill)');
@@ -266,10 +276,13 @@ export function flowSchematic(D, opt = {}) {
   const X = (x) => padL + x * s, Y = (y) => padT + (d.H - y) * s;
   const yCut = Y(-below);
   sh.rect(X(0), Y(d.H), d.L * s, d.H * s, 'ol', 'var(--d-fill)');
+  sh.rect(X(d.t), Y(d.t + D.checks.outletLevel), (d.L - 2 * d.t) * s, D.checks.outletLevel * s, 'water');
+  sh.rect(X(d.zoneX0 + 12), Y(d.t + T.sumpMediaDepth), (d.zoneW - 24) * s, T.sumpMediaDepth * s, 'basket');
+  for (let k = 1; k < 8; k++) sh.line(X(d.zoneX0 + 12 + (d.zoneW - 24) * k / 8), Y(d.t), X(d.zoneX0 + 12 + (d.zoneW - 24) * k / 8), Y(d.t + T.sumpMediaDepth), 'dash');
   sh.rect(X(d.zoneX0), Y(d.z6), d.zoneW * s, (d.z6 - d.t) * s, 'hl');
   D.trays.forEach((tr) => sh.rect(X(d.zoneX0 + d.g), Y(tr.rim), (d.zoneW - 2 * d.g) * s, (tr.rim - tr.yLeg) * s, 'loose'));
   d.shelfTop.forEach((yt) => sh.line(X(d.zoneX0), Y(yt), X(d.zoneX1), Y(yt), 'ol'));
-  const names = ['下层：滤材', '中层：滤材', '上层：过滤棉'];
+  const names = ['下层：生化滤材', '中层：生化滤材', '上层：粗海绵/薄过滤棉'];
   D.trays.forEach((tr, i) => sh.text(X(d.zoneX0 + d.zoneW * 0.34), Y((tr.rim + tr.yLeg) / 2) + 14, names[i], 'lb'));
   // the dividers as seen from the front: the left one closed, the right one open at the bottom
   sh.rect(X(d.divL0), Y(d.z6), d.t * s, (d.z6 - d.t) * s, 'cut');
@@ -280,9 +293,11 @@ export function flowSchematic(D, opt = {}) {
   if (d.chamber) sh.rect(X(d.chamber.x0), Y(d.chamber.y0 + d.chamber.hgt), d.chamber.len * s, d.chamber.hgt * s, 'pipe', 'var(--d-fill)');
   sh.rect(X(d.riser.x), Y(d.bar.y + ro), (d.bar.x1 - d.riser.x) * s, d.pipeOd * s, 'pipe', 'var(--d-fill)');
   d.rain.xs.forEach((x) => sh.line(X(x), Y(d.bar.y - ro), X(x), Y(d.z6 - d.g), 'flowline'));
-  sh.rect(X(dn.x - dn.od / 2), Y(d.t), dn.od * s, (d.t + below) * s, 'pipe', 'var(--d-fill)');
-  // the two overflow stubs flank the down pipe in this view (they really sit behind and in front of it)
-  d.stands.forEach((z, k) => sh.rect(X(dn.x + (k ? 1 : -1) * dn.od / 2) + (k ? 3 * s : -7 * s), Y(d.t + d.standH), 4 * s, d.standH * s, 'hl', 'var(--d-paper)'));
+  sh.rect(X(dn.x - dn.od / 2), Y(d.t + d.outletStandH), dn.od * s, (d.t + d.outletStandH + below) * s, 'pipe', 'var(--d-fill)');
+  // In this front projection the two separate emergency tubes are offset slightly to reveal both.
+  [-1, 1].forEach((k) => sh.rect(X(dn.x + k * 18 - dn.od / 2), Y(d.t + d.standH), dn.od * s, (d.t + d.standH) * s, 'hl', 'var(--d-paper)'));
+  sh.line(X(d.t), Y(d.t + D.checks.outletLevel), X(d.L - d.t), Y(d.t + D.checks.outletLevel), 'dash');
+  sh.text(X(d.zoneX1 - 6), Y(d.t + D.checks.outletLevel) - 7, `底仓水位 ${fmt(D.checks.outletLevel)} mm`, 'lb', 'end');
   const surf = -(T.tankH - T.tankWater);
   sh.line(X(d.t), Y(surf), X(d.L - d.t), Y(surf), 'dash');
   sh.text(X(d.riser.x + ro + 12), Y(surf) - 8, '缸内水面（示意）', 'lb', 'start');
@@ -302,7 +317,7 @@ export function flowSchematic(D, opt = {}) {
   sh.rect(nz - 10, I(dn.yRun + dn.nozzleId / 2), 10, dn.nozzleId * s, 'hl');
   sh.leader(nz - 5, I(dn.yRun - dn.od / 2), nz - 4, I(-T.tankH) + 26, `喷口 Ø${fmt(dn.nozzleId)}，离缸底 ${fmt(dn.yRun - dn.od / 2 + T.tankH)} mm`, 'end');
   // the path
-  const mid = d.zoneX0 + d.zoneW * 0.74, yr = d.t + d.legH / 2;
+  const mid = d.zoneX0 + d.zoneW * 0.74, yr = d.t + D.checks.outletLevel - 3;
   const P = (x, y) => `${r(X(x))} ${r(Y(y))}`, PI = (x, y) => `${r(X(x))} ${r(I(y))}`;
   sh.path(`M${P(d.riser.x, -20)} L${P(d.riser.x, d.bar.y - d.rb - 6)}`, 'flow');
   sh.path(`M${P(d.bar.x0, d.bar.y)} L${P(d.bar.x1 - 14, d.bar.y)}`, 'flow');
@@ -310,9 +325,9 @@ export function flowSchematic(D, opt = {}) {
   sh.path(`M${P(mid, yr)} L${P(d.outlet.x - dn.od / 2 - 2, yr)}`, 'flow');
   sh.path(`M${r(X(dn.x))} ${r(yb)} L${PI(dn.x, dn.yRun + 16)}`, 'flow');
   sh.path(`M${PI(dn.x - d.rb, dn.yRun)} L${PI(dn.x - d.rb - dn.run - 26, dn.yRun)}`, 'flow');
-  const steps = [[d.riser.x, -96, '1'], [d.bar.x1 - 4, d.bar.y + 22, '2'], [mid + 24, (d.z6 + d.z5) / 2, '3'], [d.zoneX1 + d.t + 22, yr + 16, '4'], [d.outlet.x + 24, -60, '5']];
+  const steps = [[d.riser.x, -96, '1'], [d.bar.x1 - 4, d.bar.y + 22, '2'], [mid + 24, (d.z6 + d.z5) / 2, '3'], [mid, d.t + T.sumpMediaDepth / 2, '4'], [d.outlet.x + 24, -60, '5']];
   const stepsInset = [[dn.x - d.rb - dn.run - 46, dn.yRun + 22, '6']];
-  const legend = ['1  水泵出水，经底板立管孔上升', '2  分水盒一转二，接入前后两根雨淋管', '3  雨淋孔自上而下滴流三层', '4  底板汇流，经右立板下沿的通水缺口进右水槽', '5  下水管下到缸底附近', '6  喷口贴底，吹向水泵一侧'];
+  const legend = ['1  水泵出水，经底板立管孔上升', '2  ' + (d.nBars === 1 ? '经标准弯头进入单根雨淋管' : '分水盒一转二，接入前后两根雨淋管'), '3  上层拦截粪便，下两层做滴流生化过滤', '4  水汇入湿仓，经过可提拉的底部生化网篮', '5  水位越过主回水立管口后重力回缸', '6  主回水堵塞时，两根高位应急管独立回缸'];
   steps.forEach(([x, y, n]) => { sh.circle(X(x), Y(y), 11, 'bal'); sh.text(X(x), Y(y) + 4, n, 'lb'); });
   stepsInset.forEach(([x, y, n]) => { sh.circle(X(x), I(y), 11, 'bal'); sh.text(X(x), I(y) + 4, n, 'lb'); });
   legend.forEach((t, i) => sh.text(X(d.L) + 44, Y(d.H) + 20 + i * 26, t, 'lg', 'start'));
@@ -340,9 +355,9 @@ export function plumbingDiagram(D, opt = {}) {
   d.bar.zs.forEach((z, k) => { sh.text(X(d.bar.x0 + (d.bar.x1 - d.bar.x0) * 0.78), Y(d.bar.y) + 4, k === 0 ? '后雨淋管' : '前雨淋管', 'lb'); });
   pipe(d.bar.x0, d.bar.y - ro, d.bar.x1, d.bar.y + ro);
   pipe(d.bar.x1 - 8, d.bar.y - ro - 1.5, d.bar.x1, d.bar.y + ro + 1.5, 'loose');
-  pipe(dn.x - dn.od / 2, d.t, dn.x + dn.od / 2, -below);   // the down pipe starts flush with the floor top
+  pipe(dn.x - dn.od / 2, d.t + d.outletStandH, dn.x + dn.od / 2, -below);   // raised open rim sets the wet-sump level
   // the two overflow stubs flank the down pipe in this view (they really sit behind and in front of it)
-  [-1, 1].forEach((k) => pipe(dn.x + k * dn.od / 2 + (k > 0 ? 3 : -7), d.t, dn.x + k * dn.od / 2 + (k > 0 ? 7 : -3), d.t + d.standH, 'loose'));
+  [-1, 1].forEach((k) => pipe(dn.x + k * dn.od / 2 + (k > 0 ? 3 : -7), 0, dn.x + k * dn.od / 2 + (k > 0 ? 7 : -3), d.t + d.standH, 'loose'));
   const yb = yCut + 46, base = dn.yRun + dn.od / 2 + 26, I = (y) => yb + (base - y) * s;
   sh.line(X(0), I(-T.tankH), X(d.L), I(-T.tankH), 'ol');
   const pumpTop = d.plumb.pump.yTop;
@@ -447,3 +462,4 @@ export function skimmerSchematic(D, opt = {}) {
   sh.dimV(X(0) - 24, Y(0), Y(surf), fmt(T.tankH - T.tankWater), X(0));
   return sh.svg('除油膜分支示意');
 }
+
