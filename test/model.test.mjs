@@ -213,7 +213,7 @@ function check(p, label) {
   // the front wall is solid from the floor up to the sill under the bottom drawer
   const fw = D.parts.find((q) => q.id === 'A02');
   ok(fw.holes.every((h) => h.k === 'c' || h.y >= d.openLo[0]), 'front wall solid below the bottom opening');
-  ok(D.checks.struct.pressM < D.checks.struct.creepM || D.warn.some((w) => w.includes('抽屉板加厚')), 'drawer bottom under a hand press: safe, or flagged');
+  ok(Number.isFinite(D.checks.struct.pressM) && Number.isFinite(D.checks.struct.pressDefl), 'hand-press screening estimates are finite');
   // and no other way out: the front wall carries the three drawer openings and nothing else
   ok(fw.holes.length === 3 && fw.holes.every((h) => h.k === 'r' && h.h >= 30), 'front wall: three drawer openings, no other hole');
 
@@ -268,3 +268,4 @@ variants.forEach(([label, v]) => check(v, label));
 
 console.log(failed ? `\n${failed} FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);
+

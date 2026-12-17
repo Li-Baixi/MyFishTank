@@ -149,6 +149,7 @@ export function createScene(container) {
     const od = d.pipeOd, r = od / 2, rb = d.rb, dn = d.down, pp = d.plumb.pump, sk = d.plumb.sk;
     const pumpTop = pp.yTop;
     const cyl = (len, rad) => new THREE.CylinderGeometry(rad, rad, len, 24, 1, false);
+    const openCyl = (len, rad) => new THREE.CylinderGeometry(rad, rad, len, 24, 1, true);
     const tagged = (m, e, key, kind) => { m.userData.kind = kind; m.userData.key = key; m.add(e); pmeshes.push({ m, e, key, kind }); return m; };
     const add = (geo, x, y, z, key, kind, rx = 0, ry = 0, rz = 0, parent = plumbing) => {
       const m = new THREE.Mesh(geo, kind === 'fit' ? mats.fit : mats.pipe);
@@ -175,13 +176,23 @@ export function createScene(container) {
       });
       add(cyl(8, r + 1.5), d.bar.x1 - 4, d.bar.y, z, 'cap', 'fit', 0, 0, Math.PI / 2);
     });
-    // down pipe: through the floor, down to near the tank bottom, elbow, run toward the pump, nozzle
-    add(cyl(d.t - (dn.yRun + rb), dn.od / 2), dn.x, (d.t + dn.yRun + rb) / 2, dn.z, 'down', 'pipe');   // top flush with the floor
+    // The main return pipe rises above the floor to set the lower wet chamber's running level.
+    // Its two separate higher standpipes are the emergency path if this inlet blocks.
+    add(openCyl(d.t + dn.standH - (dn.yRun + rb), dn.od / 2), dn.x, (d.t + dn.standH + dn.yRun + rb) / 2, dn.z, 'down', 'pipe');
     bend(rb, dn.od / 2, dn.x - rb, dn.yRun + rb, dn.z, -Math.PI / 2, 'elbowDown');
     add(cyl(dn.run, dn.od / 2), dn.x - rb - dn.run / 2, dn.yRun, dn.z, 'run', 'pipe', 0, 0, Math.PI / 2);
     add(cyl(12, dn.nozzleId / 2 + 1.5), dn.x - rb - dn.run - 6, dn.yRun, dn.z, 'nozzle', 'fit', 0, 0, Math.PI / 2);
     // two overflow stubs stand in the floor of the right channel, in front of and behind the down pipe
-    d.stands.forEach((z) => add(cyl(d.t + d.standH, dn.od / 2), dn.x, (d.t + d.standH) / 2, z, 'stand', 'pipe'));   // from the underside of the floor to the rim
+    d.stands.forEach((z) => add(openCyl(d.t + d.standH, dn.od / 2), dn.x, (d.t + d.standH) / 2, z, 'stand', 'pipe'));
+    // A translucent water column and removable mesh basket make the submerged bio chamber visible.
+    const waterGeo = new THREE.BoxGeometry(d.L - 2 * d.t, S.D.checks.outletLevel, d.Di - 2 * d.t);
+    const sumpWater = new THREE.Mesh(waterGeo, mats.water);
+    sumpWater.position.set(d.L / 2, d.t + S.D.checks.outletLevel / 2, d.W / 2);
+    plumbing.add(sumpWater);
+    const basketGeo = new THREE.BoxGeometry(d.sumpBasketW, S.D.p.sumpMediaDepth, d.sumpBasketD);
+    const basket = new THREE.LineSegments(new THREE.EdgesGeometry(basketGeo), mats.edgeSoft);
+    basket.position.set(d.zoneX0 + d.zoneW / 2, d.t + S.D.p.sumpMediaDepth / 2, d.W / 2);
+    plumbing.add(basket);
     // surface skimmer branch on the pump intake: stub, tee, bottom intake with valve and strainer,
     // pipe up to the water line, float head
     skimmer = new THREE.Group();
@@ -230,14 +241,14 @@ export function createScene(container) {
     const d = S.D.dims, T = S.D.p, dn = d.down;
     const bi = Math.floor(seed * d.nBars) % d.nBars, bz = d.bar.zs[bi];
     const xi = Math.floor(seed * 97 * d.rain.xs.length) % d.rain.xs.length, xh = d.rain.xs[xi];
-    const yF = d.t + 2, yR = d.t + d.legH / 2, pumpTop = -T.tankH + 70;
+    const yF = d.t + S.D.checks.outletLevel, yR = yF, pumpTop = -T.tankH + 70;
     const segs = [
       { a: [d.riser.x, pumpTop, d.riser.z], b: [d.riser.x, d.bar.y, d.riser.z], v: 150 },
       { a: [d.riser.x, d.bar.y, d.riser.z], b: [d.riser.x, d.bar.y, bz], v: 90 },
       { a: [d.riser.x, d.bar.y, bz], b: [xh, d.bar.y, bz], v: 150 },
       { a: [xh, d.bar.y - d.pipeOd / 2, bz], b: [xh, yF, bz], v: 55 },
       { a: [xh, yR, bz], b: [dn.x, yR, d.outlet.z], v: 110 },
-      { a: [dn.x, d.t, d.outlet.z], b: [dn.x, dn.yRun, d.outlet.z], v: 130 },
+      { a: [dn.x, d.t + S.D.checks.outletLevel, d.outlet.z], b: [dn.x, dn.yRun, d.outlet.z], v: 130 },
       { a: [dn.x - d.rb, dn.yRun, d.outlet.z], b: [dn.x - d.rb - dn.run - 40, dn.yRun, d.outlet.z], v: 90 }
     ];
     let total = 0; segs.forEach((s) => { s.len = Math.hypot(...s.a.map((v, i) => v - s.b[i])); s.t0 = total; total += s.len / s.v; });
@@ -437,3 +448,4 @@ export function createScene(container) {
     resize() { container.dataset.w = ''; requestRender(); }
   };
 }
+

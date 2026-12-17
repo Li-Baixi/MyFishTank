@@ -12,7 +12,7 @@ const uniqSorted = (arr) => [...new Set(arr.map((v) => r(v)))].sort((a, b) => a 
 export const FEATURE_NAME = {
   slot: '漏水孔', tslot: '沥水孔', lidgrip: '抠手孔', grip: '抠手槽', tovflow: '溢流孔（抽屉堵水时用）', rdrain: '抠手位排水孔',
   riser: '立管孔', outlet: '下水管孔', tabL: '耳孔（穿弯头）', tabR: '耳孔（托雨淋管）',
-  fdrain: '边条漏水孔', vent: '透气孔', cbar: '雨淋管孔', criser: '立管孔', stand: '溢流孔（插溢流短管）'
+  fdrain: '边条漏水孔', vent: '透气孔', cbar: '雨淋管孔', criser: '立管孔', stand: '应急溢流管孔'
 };
 export function featureName(h) {
   if (!h.label) return h.k === 'c' ? '圆孔' : '矩形孔';
@@ -36,6 +36,8 @@ export const SHEET_CSS = `
 .drawing .pipe { fill: var(--d-fill); stroke: var(--d-ink); stroke-width: 1.3; }
 .drawing .flow { stroke: var(--d-flow); stroke-width: 2; fill: none; marker-end: url(#arw); }
 .drawing .flowline { stroke: var(--d-flow); stroke-width: 1.6; fill: none; stroke-dasharray: 2 5; }
+  .drawing .water { fill: var(--d-flow); fill-opacity: .1; stroke: var(--d-flow); stroke-width: 1; }
+  .drawing .basket { fill: none; stroke: var(--d-ink-2); stroke-width: 1.2; stroke-dasharray: 3 2; }
 .drawing .bal { fill: var(--d-paper); stroke: var(--d-ink); stroke-width: 1.2; }
 .drawing .face { stroke: var(--d-ink); stroke-width: 1; stroke-linejoin: round; fill-rule: evenodd; }
 .drawing .arwh { fill: var(--d-flow); stroke: none; }
@@ -241,3 +243,4 @@ export function cutU(q, v) {
 }
 
 export { Sheet, rrPath, r };
+

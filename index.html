@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>三层抽屉式上滤盒，三维模型与加工图纸</title>
-<meta name="description" content="45 厘米鱼缸的三层抽屉式亚克力上滤盒：可调参数的三维模型、每个零件的工程图和开料清单，可直接交给厂家加工。">
+<title>带底部湿仓的三层抽屉式上滤盒</title>
+<meta name="description" content="45 厘米鱼缸的三层抽屉式亚克力上滤盒，含底部湿式生化仓、主回水立管与双路应急溢流的参数化模型和加工图。">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="app.css">
 <script type="module" src="app.js"></script>
@@ -15,7 +15,7 @@
 <div class="app">
   <header class="bar">
     <a class="mark" href="./" aria-label="MyFishTank 首页">MyFishTank</a>
-    <p class="bar__title">三层抽屉式亚克力上滤盒</p>
+  <p class="bar__title">带底部湿仓的三层抽屉式上滤盒</p>
     <div class="bar__actions">
       <button class="btn" type="button" id="copyLink">复制配置链接</button>
       <button class="btn btn--primary" type="button" id="printBtn">打印图纸</button>
@@ -96,18 +96,33 @@
               <p class="cell"><label for="p-oh2">上层开口高</label><input id="p-oh2" name="oh2" type="number" inputmode="numeric" min="30" max="140" step="1" required><span class="unit">mm</span></p>
               <p class="cell"><label for="p-Rz">雨淋区净高</label><input id="p-Rz" name="Rz" type="number" inputmode="numeric" min="36" max="120" step="1" required><span class="unit">mm</span></p>
               <p class="cell"><label for="p-legH">抽屉支腿高</label><input id="p-legH" name="legH" type="number" inputmode="numeric" min="4" max="20" step="1" required><span class="unit">mm</span></p>
-              <p class="cell"><label for="p-mediaDepth">滤床深度</label><input id="p-mediaDepth" name="mediaDepth" type="number" inputmode="numeric" min="10" max="120" step="5" required><span class="unit">mm</span></p>
+              <p class="cell"><label for="p-mediaDepth">抽屉滤床深度</label><input id="p-mediaDepth" name="mediaDepth" type="number" inputmode="numeric" min="10" max="120" step="5" required><span class="unit">mm</span></p>
+              <p class="cell"><label for="p-sumpMediaDepth">底仓网篮高度</label><input id="p-sumpMediaDepth" name="sumpMediaDepth" type="number" inputmode="numeric" min="10" max="50" step="1" required><span class="unit">mm</span></p>
+              <p class="cell"><label for="p-sill">底仓挡水沿</label><input id="p-sill" name="sill" type="number" inputmode="numeric" min="60" max="100" step="1" required><span class="unit">mm</span></p>
+              <p class="cell"><label for="p-outletStandH">主回水管口高</label><input id="p-outletStandH" name="outletStandH" type="number" inputmode="numeric" min="20" max="50" step="1" required><span class="unit">mm</span></p>
+              <p class="cell"><label for="p-standH">应急溢流管口高</label><input id="p-standH" name="standH" type="number" inputmode="numeric" min="30" max="65" step="1" required><span class="unit">mm</span></p>
               <p class="cell"><span class="lab" id="l-od">雨淋管外径</span>
                 <span class="choice" role="radiogroup" aria-labelledby="l-od"><input type="radio" name="pipeOd" id="od-20" value="20"><label for="od-20">20 mm</label><input type="radio" name="pipeOd" id="od-25" value="25" checked><label for="od-25">25 mm</label><input type="radio" name="pipeOd" id="od-32" value="32"><label for="od-32">32 mm</label></span></p>
-              <p class="cell"><label for="p-flow">水泵流量</label><input id="p-flow" name="flow" type="number" inputmode="numeric" min="100" max="3000" step="50" required><span class="unit">L/h</span></p>
+              <p class="cell"><label for="p-flow">实测进滤流量</label><input id="p-flow" name="flow" type="number" inputmode="numeric" min="100" max="3000" step="10" required><span class="unit">L/h</span></p>
               <p class="cell"><span class="lab" id="l-bars">雨淋管</span>
-                <span class="choice" role="radiogroup" aria-labelledby="l-bars"><input type="radio" name="bars" id="bars-1" value="1"><label for="bars-1">单排</label><input type="radio" name="bars" id="bars-2" value="2" checked><label for="bars-2">前后双排</label></span></p>
+                <span class="choice" role="radiogroup" aria-labelledby="l-bars"><input type="radio" name="bars" id="bars-1" value="1" checked><label for="bars-1">单排（简化）</label><input type="radio" name="bars" id="bars-2" value="2"><label for="bars-2">前后双排</label></span></p>
               <p class="cell"><span class="lab" id="l-down">下水管外径</span>
                 <span class="choice" role="radiogroup" aria-labelledby="l-down"><input type="radio" name="downOd" id="dn-25" value="25"><label for="dn-25">25 mm</label><input type="radio" name="downOd" id="dn-32" value="32" checked><label for="dn-32">32 mm</label><input type="radio" name="downOd" id="dn-40" value="40"><label for="dn-40">40 mm</label></span></p>
               <p class="cell"><label for="p-nozzleId">喷口内径</label><input id="p-nozzleId" name="nozzleId" type="number" inputmode="numeric" min="10" max="60" step="1" required><span class="unit">mm</span></p>
               <p class="cell"><span class="lab" id="l-color">亚克力</span>
                 <span class="choice" role="radiogroup" aria-labelledby="l-color"><input type="radio" name="color" id="c-clear" value="clear" checked><label for="c-clear">透明</label><input type="radio" name="color" id="c-white" value="white"><label for="c-white">瓷白</label><input type="radio" name="color" id="c-black" value="black"><label for="c-black">黑色</label></span></p>
             </div>
+            <details class="param-context">
+              <summary>鱼缸与水泵条件</summary>
+              <p class="param-context__lede">填鱼缸外尺寸、实际注水量和水位。流量填泵装好管路后实测进入滤盒的值，不能直接用水泵铭牌的零扬程流量。</p>
+              <div class="tblock">
+                <p class="cell"><label for="p-tankL">鱼缸外长</label><input id="p-tankL" name="tankL" type="number" inputmode="numeric" min="200" max="2000" step="1" required><span class="unit">mm</span></p>
+                <p class="cell"><label for="p-tankD">鱼缸外深</label><input id="p-tankD" name="tankD" type="number" inputmode="numeric" min="150" max="2000" step="1" required><span class="unit">mm</span></p>
+                <p class="cell"><label for="p-tankH">鱼缸内高</label><input id="p-tankH" name="tankH" type="number" inputmode="numeric" min="200" max="2000" step="1" required><span class="unit">mm</span></p>
+                <p class="cell"><label for="p-tankWater">正常水位</label><input id="p-tankWater" name="tankWater" type="number" inputmode="numeric" min="10" max="1990" step="1" required><span class="unit">mm</span></p>
+                <p class="cell"><label for="p-tankVolumeL">实际注水量</label><input id="p-tankVolumeL" name="tankVolumeL" type="number" inputmode="numeric" min="1" max="10000" step="1" required><span class="unit">L</span></p>
+              </div>
+            </details>
             <div class="params__foot">
               <button class="btn" type="button" id="reset">恢复默认</button>
             </div>
@@ -159,3 +174,4 @@
 <div class="printpack" id="print" aria-hidden="true"></div>
 </body>
 </html>
+
